@@ -4,22 +4,10 @@ import IconUser from "@/shared/ui/icons/IconUser";
 import IconLogout from "@/shared/ui/icons/IconLogout";
 import IconChevron from "@/shared/ui/icons/IconChevron";
 import IconMenu from "@/shared/ui/icons/IconMenu";
+import CoveLogo from "@/shared/ui/icons/CoveLogo";
 import { getInitials } from "@/shared/utils/utils";
 import { useChat } from "../../hooks/useChat";
 import MessageContent from "../component/MessageContent";
-
-function BrandMark({ className = "h-5 w-5" }) {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" className={className}>
-      <path
-        d="M4 5h16a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H9l-4 4v-4H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1Z"
-        stroke="currentColor"
-        strokeWidth="1.6"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
-}
 
 function IconCompose({ className = "h-4 w-4" }) {
   return (
@@ -94,6 +82,15 @@ const Chat = () => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [activeMessages]);
 
+  useEffect(() => {
+    document.title = activeSession?.title
+      ? `${activeSession.title} — Cove`
+      : "Cove";
+    return () => {
+      document.title = "Cove";
+    };
+  }, [activeSession?.title]);
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     const content = message.trim();
@@ -142,7 +139,7 @@ const Chat = () => {
             onClick={() => createSession("New chat")}
             className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-sm font-semibold tracking-tight text-white transition-colors hover:bg-[#212121]"
           >
-            <BrandMark className="h-5 w-5 text-white" />
+            <CoveLogo className="h-5 w-5 text-white" />
             <span>Cove</span>
           </button>
 
@@ -291,7 +288,10 @@ const Chat = () => {
               <p className="text-sm text-white/45">Loading messages...</p>
             </div>
           ) : showEmptyState ? (
-            <div className="flex h-full flex-col items-center justify-center px-6 text-center">
+            <div className="flex h-full flex-col items-center justify-center gap-3 px-6 text-center">
+              <div className="flex h-11 w-11 items-center justify-center rounded-2xl border border-white/10 bg-[#171717] text-white">
+                <CoveLogo className="h-6 w-6" />
+              </div>
               <h2 className="text-2xl font-medium tracking-tight text-white/90 sm:text-[28px]">
                 What can I help with?
               </h2>
