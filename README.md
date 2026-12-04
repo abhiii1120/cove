@@ -79,7 +79,8 @@ An intelligent, full-stack conversational AI platform built with **React 19**, *
 | **React Router v7** | Declarative client-side routing with nested & protected layouts |
 | **Tailwind CSS v4** | Utility-first CSS engine with dark glassmorphic styling |
 | **React Hook Form** | Performant, flexible form validation |
-| **React Markdown + Remark GFM** | GitHub-flavored markdown and syntax highlighting |
+| **React Markdown + Remark GFM + Rehype Highlight** | GitHub-flavored markdown and syntax-highlighted code blocks |
+| **Vitest + React Testing Library** | Frontend unit and component test suite (`jsdom`) |
 | **Axios** | HTTP client configured with automated refresh token interceptors |
 
 ### Backend & AI
@@ -103,7 +104,8 @@ An intelligent, full-stack conversational AI platform built with **React 19**, *
 | **Amazon ECS (Fargate)** | Serverless container orchestration for highly available task management |
 | **AWS ALB** | Application Load Balancer managing SSL/TLS termination and path routing |
 | **Target Groups & Auto Scaling**| Dynamic horizontal scaling based on CPU and request traffic thresholds |
-| **Docker** | Multi-stage production container build (Node.js 22 Alpine) |
+| **Docker** | Multi-stage production container build (Node.js 24 Alpine) with `/health` check |
+| **GitHub Actions CI** | Automated typecheck, lint, test, and build checks on push/PR |
 
 ---
 
@@ -140,48 +142,56 @@ An intelligent, full-stack conversational AI platform built with **React 19**, *
 
 ```text
 chatgpt/
+├── .github/workflows/ci.yml              # CI pipeline (server & client checks)
 ├── client/                               # Frontend React application
 │   ├── src/
-│   │   ├── app/                          # Routing & root application layouts
+│   │   ├── app/                          # Lazy-loaded routing & layouts
 │   │   │   ├── layouts/                  # PublicLayout, ProtectedLayout
-│   │   │   ├── router.jsx                # Route definitions (/login, /chat, /profile)
-│   │   │   └── store.js                  # Redux Toolkit store setup
+│   │   │   ├── router.jsx                # Route definitions (/, /register, /chat)
+│   │   │   └── store.jsx                 # Redux Toolkit store setup
 │   │   ├── features/
-│   │   │   ├── auth/                     # Authentication & User Profile
+│   │   │   ├── auth/                     # Authentication (Email/Password & Google OAuth)
 │   │   │   │   ├── hooks/                # useAuth hook
-│   │   │   │   ├── service/              # authService (login, register, profile)
+│   │   │   │   ├── service/              # authService (auth, sessions, memory)
 │   │   │   │   ├── state/                # authSlice, authThunk
-│   │   │   │   └── ui/pages/             # LoginPage, RegisterPage, Profile
-│   │   │   └── chat/                     # Chat interface & Conversation state
-│   │   │       ├── hooks/                # useChat hook
-│   │   │       ├── service/              # chatService (SSE streaming & history)
+│   │   │   │   └── ui/                   # LoginPage, RegisterPage, AuthLayout
+│   │   │   └── chat/                     # Modular Chat workspace
+│   │   │       ├── hooks/                # useChat, useChatAttachments
+│   │   │       ├── service/              # chatService (SSE streaming, CRUD, RAG uploads)
 │   │   │       ├── state/                # sessionSlice, sessionThunk
-│   │   │       └── ui/                   # Chat page & MessageContent component
-│   │   └── shared/                       # Shared HTTP client, icons, and utilities
+│   │   │       └── ui/
+│   │   │           ├── component/        # ChatSidebar, MessageList, ChatComposer,
+│   │   │           │                     # MessageContent, ProfileModal, ConfirmDialog, ChatIcons
+│   │   │           └── pages/            # Chat.jsx
+│   │   ├── shared/                       # Shared HTTP client, icons, and utilities
+│   │   └── __test__/                     # Vitest + React Testing Library suites
 │   ├── package.json
-│   └── vite.config.js
+│   └── vite.config.js                    # Vite + manualChunks + Vitest config
 │
 ├── server/                               # Backend Node.js / Express application
 │   ├── src/
 │   │   ├── @types/                       # Express ambient type extensions
-│   │   ├── app/                          # Express app configuration & middleware
+│   │   ├── app/                          # Express app, helmet CSP, health & rate limits
 │   │   ├── config/                       # Database connection & env variables
-│   │   ├── controllers/                  # auth.controller.ts, chat.controller.ts
-│   │   ├── dao/                          # Data Access Objects (User, Session, Chat, Memory)
-│   │   ├── middlewares/                  # authUserMiddleware, asyncHandler, error handling
-│   │   ├── models/                       # Mongoose schemas (User, Session, Conversation, Message, Context)
-│   │   ├── routes/                       # Express routes (auth.routes.ts, chat.routes.ts)
+│   │   ├── controllers/                  # auth, chat, document, health controllers
+│   │   ├── dao/                          # Data Access Objects (User, Session, Chat, Document, Context)
+│   │   ├── middlewares/                  # authUserMiddleware, rateLimiter, asyncHandler, errorhandler
+│   │   ├── models/                       # Mongoose schemas (User, Session, Conversation, Message, Document, DocumentChunk, Context)
+│   │   ├── routes/                       # Express routes (auth, chat, index)
 │   │   ├── services/
 │   │   │   ├── ai/                       # AI Agent tools (Memory & Web Search)
-│   │   │   └── ai.service.ts             # Google Gemini agent & streaming pipeline
-│   │   ├── utils/                        # Crypto, JWT sign/verify, Custom errors
+│   │   │   ├── ai.service.ts             # Google Gemini agent, streaming & fallback guards
+│   │   │   ├── rag.service.ts            # PDF/text chunking, embeddings & cosine retrieval
+│   │   │   ├── web.service.ts            # Tavily web search service
+│   │   │   └── googleAuth.service.ts     # Google OAuth 2.0 client helpers
+│   │   ├── utils/                        # Crypto, JWT sign/verify, error formatters
 │   │   ├── validations/                  # Express-validator schemas
+│   │   ├── __test__/                     # Jest + Supertest suites (auth, chat, rag)
 │   │   └── server.ts                     # Server entry point
-│   ├── __test__/                         # Automated test suites
 │   ├── package.json
 │   └── tsconfig.json
 │
-├── dockerfile                            # Multi-stage production container build
+├── dockerfile                            # Multi-stage Node 24 Alpine container build
 ├── README.md                             # Project documentation
 └── .dockerignore
 ```
@@ -263,7 +273,7 @@ LANGSMITH_API_KEY=your_langsmith_api_key
 ## 🚀 Getting Started
 
 ### Prerequisites
-- [Node.js](https://nodejs.org/) (v20 or v22 recommended)
+- [Node.js](https://nodejs.org/) (v24 recommended; matches Docker & CI)
 - [MongoDB](https://www.mongodb.com/) (local instance or MongoDB Atlas)
 - API keys for [Google AI Studio (Gemini)](https://aistudio.google.com/) and [Tavily](https://tavily.com/)
 
@@ -358,7 +368,7 @@ This project is deployed to **Amazon Web Services (AWS)** using a scalable conta
    [ Amazon ECS Task 1 ]                          [ Amazon ECS Task 2 ]
    - AWS Fargate / Private Subnet                 - AWS Fargate / Private Subnet
    - Docker Container from Amazon ECR             - Docker Container from Amazon ECR
-   - Node 22 Alpine Runtime                       - Node 22 Alpine Runtime
+   - Node 24 Alpine Runtime                       - Node 24 Alpine Runtime
             │                                               │
             └───────────────────────┬───────────────────────┘
                                     │
@@ -418,7 +428,7 @@ aws ecs update-service \
 | Component | Setting / Metric | Description |
 | :--- | :--- | :--- |
 | **ALB Listener** | `Port 443 (HTTPS)` / `Port 80 (HTTP)` | Auto-redirects HTTP (80) to HTTPS (443) |
-| **Health Check Path** | `/` or `/api/v1` | Verifies container status before routing traffic |
+| **Health Check Path** | `/health` or `/api/v1/health` | Verifies server and MongoDB readiness before routing traffic |
 | **Healthy Threshold** | `3 consecutive successes` | Marks new container task ready for traffic |
 | **Min Task Capacity** | `2 tasks` (Multi-AZ) | Ensures baseline high availability across zones |
 | **Max Task Capacity** | `10 tasks` | Safeguard limit for automatic horizontal scaling |
@@ -428,12 +438,23 @@ aws ecs update-service \
 
 ## 🧪 Testing
 
-The backend includes automated integration tests using Jest and `mongodb-memory-server`:
+### Backend (Jest + Supertest + `mongodb-memory-server`)
+Covers auth, Google OAuth, JWT middleware, session rotation/revocation, memory facts, conversation CRUD, SSE streaming, and RAG chunking/retrieval:
 
 ```bash
 cd server
-npm run test
+npm test
 ```
+
+### Frontend (Vitest + React Testing Library)
+Covers shared utilities, confirmation dialogs, sidebar search/rename/delete actions, and composer attachment/web-search controls:
+
+```bash
+cd client
+npm test
+```
+
+Both suites—along with TypeScript checks, ESLint, and production builds—run automatically in [ci.yml](.github/workflows/ci.yml).
 
 ---
 
