@@ -79,6 +79,18 @@ export function toFriendlyAiError(error: unknown): ApiError {
     );
   }
 
+  if (
+    /failed to parse stream|error parsing json response|error reading from the stream|empty ai response/i.test(
+      rawMessage,
+    )
+  ) {
+    return new ApiError(
+      "The AI response stream was interrupted. Please try again.",
+      rawMessage,
+      StatusCodes.BAD_GATEWAY,
+    );
+  }
+
   if (status && status >= 500) {
     return new ApiError(
       "The AI service is temporarily unavailable. Please try again shortly.",
@@ -152,6 +164,24 @@ export function formatError(error: unknown): FormattedError {
     return {
       statusCode: StatusCodes.BAD_REQUEST,
       message: "Invalid request payload.",
+    };
+  }
+
+  if (errObj.type === "entity.too.large" || getNumericStatus(errObj) === 413) {
+    return {
+      statusCode: StatusCodes.REQUEST_TOO_LONG,
+      message: "Upload is too large. Please use smaller images (max 5 MB each).",
+    };
+  }
+
+  if (name === "MulterError") {
+    const code = errObj.code;
+    return {
+      statusCode: StatusCodes.BAD_REQUEST,
+      message:
+        code === "LIMIT_FILE_SIZE"
+          ? "File is too large. Maximum allowed size is 10 MB."
+          : "Unable to process uploaded file.",
     };
   }
 

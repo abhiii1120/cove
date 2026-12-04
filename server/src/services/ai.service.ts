@@ -12,27 +12,123 @@ import type { BaseMessage } from "@langchain/core/messages";
 import z from "zod";
 import type { MongoMessage } from "../types/chat.js";
 import {
+  deleteMemoryTool,
   getMemoryTool,
   updateMemoryTool,
   getWebResultTool,
 } from "./ai/tool.js";
+import type { RetrievedChunk } from "./rag.service.js";
 import { toFriendlyAiError } from "../utils/errors/formatError.js";
 
 const MAX_CONTEXT_MESSAGES = 20;
 
-const fastGeminiModel = new ChatGoogleGenerativeAI({
-  model: env.geminiModel,
-  apiKey: env.geminiApiKey,
-  thinkingConfig: { thinkingLevel: "LOW" },
-});
+const STREAM_RETRY_PATTERN =
+  /failed to parse stream|error parsing json response|error reading from the stream|empty ai response/i;
 
-const reasoningGeminiModel = new ChatGoogleGenerativeAI({
-  model: env.geminiModel,
-  apiKey: env.geminiApiKey,
-  thinkingConfig: { thinkingBudget: 1024 },
-});
+type GenerativeStreamResult = {
+  stream: AsyncIterable<unknown>;
+  response?: Promise<unknown>;
+};
 
-const agentTools = [getMemoryTool, updateMemoryTool, getWebResultTool];
+type GenerativeStreamClient = {
+  generateContentStream: (
+    ...args: unknown[]
+  ) => Promise<GenerativeStreamResult>;
+  generateContent?: (...args: unknown[]) => Promise<{ response?: unknown }>;
+};
+
+/**
+ * `@google/generative-ai` tees the HTTP stream into `stream` and `response`,
+ * while `@langchain/google-genai` only awaits `stream`. Attach a catch handler
+ * to `response` so stream parse/abort errors never become unhandled rejections
+ * that crash the Node process, and fall back once to non-streaming JSON
+ * (`generateContent`) if SSE parsing fails before any chunk is received.
+ */
+function guardGeminiModelStream(
+  model: ChatGoogleGenerativeAI,
+): ChatGoogleGenerativeAI {
+  const internal = model as unknown as { client?: GenerativeStreamClient };
+  const client = internal.client;
+  if (!client || typeof client.generateContentStream !== "function") {
+    return model;
+  }
+
+  const originalGenerateContentStream = client.generateContentStream.bind(client);
+  const originalGenerateContent =
+    typeof client.generateContent === "function"
+      ? client.generateContent.bind(client)
+      : undefined;
+
+  client.generateContentStream = async (...args: unknown[]) => {
+    const result = await originalGenerateContentStream(...args);
+    result?.response?.catch(() => undefined);
+
+    if (!result?.stream || !originalGenerateContent) {
+      return result;
+    }
+
+    const requestSignal = (args[1] as { signal?: AbortSignal } | undefined)
+      ?.signal;
+
+    const safeStream = (async function* () {
+      let chunksYielded = 0;
+      try {
+        for await (const chunk of result.stream) {
+          chunksYielded += 1;
+          yield chunk;
+        }
+      } catch (error) {
+        const rawMessage =
+          error instanceof Error ? error.message : String(error);
+        const canFallback =
+          chunksYielded === 0 &&
+          !requestSignal?.aborted &&
+          STREAM_RETRY_PATTERN.test(rawMessage);
+
+        if (!canFallback) {
+          throw error;
+        }
+
+        console.warn(
+          `Gemini SSE stream failed before first chunk (${rawMessage}); falling back to non-streaming generateContent.`,
+        );
+        const fallback = await originalGenerateContent(...args);
+        if (fallback?.response) {
+          yield fallback.response;
+        }
+      }
+    })();
+
+    return {
+      stream: safeStream,
+      response: result.response,
+    };
+  };
+  return model;
+}
+
+const fastGeminiModel = guardGeminiModelStream(
+  new ChatGoogleGenerativeAI({
+    model: env.geminiModel,
+    apiKey: env.geminiApiKey,
+    thinkingConfig: { thinkingLevel: "LOW" },
+  }),
+);
+
+const reasoningGeminiModel = guardGeminiModelStream(
+  new ChatGoogleGenerativeAI({
+    model: env.geminiModel,
+    apiKey: env.geminiApiKey,
+    thinkingConfig: { thinkingBudget: 1024 },
+  }),
+);
+
+const agentTools = [
+  getMemoryTool,
+  updateMemoryTool,
+  deleteMemoryTool,
+  getWebResultTool,
+];
 
 const fastAgent = createAgent({
   model: fastGeminiModel,
@@ -48,7 +144,7 @@ const REASONING_PATTERN =
   /```|\b(debug|stack\s*trace|exception|algorithm|time\s*complexity|space\s*complexity|big\s*o|refactor|architecture|system\s*design|trade-?offs?|prove|proof|theorem|equation|calculate|calculus|probability|step\s*by\s*step|compare\s+and\s+contrast|analyze|optimiz(e|ation))\b/i;
 
 const TOOL_NEEDED_PATTERN =
-  /\b(latest|today|yesterday|tonight|this\s+week|this\s+month|this\s+year|current(ly)?|news|weather|forecast|price|stock|score|standings|who\s+won|release\s+date|2025|2026|2027|search(\s+the\s+web)?|look\s+up|find\s+online|trending|remember|my\s+name|my\s+goal|my\s+favorite|about\s+me|i\s+am|i'm|i\s+live|i\s+work|i\s+study|update\s+memory)\b/i;
+  /\b(latest|today|yesterday|tonight|this\s+week|this\s+month|this\s+year|current(ly)?|news|weather|forecast|price|stock|score|standings|who\s+won|release\s+date|2025|2026|2027|search(\s+the\s+web)?|look\s+up|find\s+online|trending|remember|forget|my\s+name|my\s+goal|my\s+favorite|about\s+me|i\s+am|i'm|i\s+live|i\s+work|i\s+study|update\s+memory)\b/i;
 
 function needsDeepThinking(message: string): boolean {
   return message.length > 350 || REASONING_PATTERN.test(message);
@@ -61,6 +157,8 @@ function needsAgentTools(message: string): boolean {
 function buildSystemPrompt(
   userMemory: string | undefined,
   includeToolRules: boolean,
+  retrievedChunks: RetrievedChunk[] = [],
+  webSearchResult?: string,
 ): string {
   const memorySection =
     userMemory && userMemory !== "No Context found for the user"
@@ -72,9 +170,32 @@ function buildSystemPrompt(
     ...(memorySection ? [memorySection] : []),
   ];
 
+  if (retrievedChunks.length > 0) {
+    const formattedChunks = retrievedChunks
+      .map((chunk) => {
+        const label = chunk.pageNumber
+          ? `${chunk.fileName}, p. ${chunk.pageNumber}`
+          : chunk.fileName;
+        return `[Source: ${label}]\n${chunk.content}`;
+      })
+      .join("\n\n---\n\n");
+
+    lines.push(
+      "Document context rules: The user has attached documents to this conversation. Use the excerpts below to answer questions about those documents and cite sources inline like [filename, p. X] (or [filename] when no page number is present). If the answer is not in the excerpts, state that clearly instead of fabricating details.",
+      `Retrieved document excerpts:\n${formattedChunks}`,
+    );
+  }
+
+  if (webSearchResult) {
+    lines.push(
+      "Live web search results (Web search mode is enabled for this request — ground your response in these live results and cite relevant sources as markdown links [Title](url)):",
+      webSearchResult,
+    );
+  }
+
   if (includeToolRules) {
     lines.push(
-      "Memory rules: Only call updateMemory when the user shares a new personal fact, preference, or long-term goal worth remembering. Only call getMemory if you need additional user context not already shown above.",
+      "Memory rules: Call updateMemory with a concise standalone fact when the user shares a new personal fact, preference, or long-term goal. Call deleteMemory if the user asks you to forget something. Only call getMemory if needed beyond the facts shown above.",
       "Web search rules: Use getWebResult ONLY for real-time, live, or recent information (news, weather, live scores, prices, recent releases, post-cutoff events) or when explicitly asked to search the web. Answer general knowledge, coding concepts, casual chat, and recommendations directly without searching.",
     );
   }
@@ -109,7 +230,21 @@ function toLangChainMessages(
 
   for (const message of messages) {
     if (message.author === "user") {
-      converted.push(new HumanMessage(message.content));
+      if (message.images?.length) {
+        converted.push(
+          new HumanMessage({
+            content: [
+              { type: "text", text: message.content },
+              ...message.images.map((img) => ({
+                type: "image_url",
+                image_url: img.dataUrl,
+              })),
+            ],
+          }),
+        );
+      } else {
+        converted.push(new HumanMessage(message.content));
+      }
     } else if (message.author === "ai") {
       converted.push(
         new AIMessage({
@@ -185,17 +320,29 @@ export async function* streamAssistantResponse({
   messages,
   userId,
   userMemory,
+  retrievedChunks = [],
+  webSearchResult,
+  signal,
 }: {
   messages: MongoMessage[];
   userId: string;
   userMemory?: string;
+  retrievedChunks?: RetrievedChunk[];
+  webSearchResult?: string;
+  signal?: AbortSignal;
 }): AsyncGenerator<StreamEvent> {
   const lastUserMessage =
     [...messages].reverse().find((m) => m.author === "user")?.content ?? "";
 
   const deepThinking = needsDeepThinking(lastUserMessage);
-  const useAgent = deepThinking || needsAgentTools(lastUserMessage);
-  const systemPrompt = buildSystemPrompt(userMemory, useAgent);
+  const useAgent =
+    deepThinking || (!webSearchResult && needsAgentTools(lastUserMessage));
+  const systemPrompt = buildSystemPrompt(
+    userMemory,
+    useAgent,
+    retrievedChunks,
+    webSearchResult,
+  );
 
   if (!useAgent) {
     const lcMessages = toLangChainMessages(
@@ -204,24 +351,62 @@ export async function* streamAssistantResponse({
     );
 
     let fullContent = "";
-    try {
-      const stream = await fastGeminiModel.stream(lcMessages);
-      for await (const chunk of stream) {
-        if (chunk.text) {
-          fullContent += chunk.text;
-          yield { event: "token", text: chunk.text };
+    const maxAttempts = 2;
+
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      try {
+        const stream = await fastGeminiModel.stream(lcMessages);
+        for await (const chunk of stream) {
+          if (signal?.aborted) break;
+          if (chunk.text) {
+            fullContent += chunk.text;
+            yield { event: "token", text: chunk.text };
+          }
         }
+
+        if (!fullContent && !signal?.aborted) {
+          throw new Error("Empty AI response");
+        }
+        break;
+      } catch (error) {
+        if (
+          signal?.aborted ||
+          (error instanceof Error && error.name === "AbortError")
+        ) {
+          if (fullContent) {
+            yield {
+              event: "persist_ai",
+              content: fullContent,
+              toolCalls: [],
+            };
+          }
+          return;
+        }
+
+        const rawMessage = error instanceof Error ? error.message : String(error);
+        const canRetry =
+          attempt < maxAttempts &&
+          !fullContent &&
+          STREAM_RETRY_PATTERN.test(rawMessage);
+        if (canRetry) {
+          console.warn(
+            `Retrying direct AI stream after transient error (attempt ${attempt}): ${rawMessage}`,
+          );
+          continue;
+        }
+
+        console.error("Failed during direct AI stream:", error);
+        throw toFriendlyAiError(error);
       }
-    } catch (error) {
-      console.error("Failed during direct AI stream:", error);
-      throw toFriendlyAiError(error);
     }
 
-    yield {
-      event: "persist_ai",
-      content: fullContent || "no content",
-      toolCalls: [],
-    };
+    if (fullContent) {
+      yield {
+        event: "persist_ai",
+        content: fullContent,
+        toolCalls: [],
+      };
+    }
     return;
   }
 
@@ -241,12 +426,16 @@ export async function* streamAssistantResponse({
       },
     );
   } catch (error) {
+    if (signal?.aborted || (error instanceof Error && error.name === "AbortError")) {
+      return;
+    }
     console.error("Failed to start AI agent stream:", error);
     throw toFriendlyAiError(error);
   }
 
   try {
     for await (const [mode, data] of stream) {
+      if (signal?.aborted) break;
       if (mode === "messages") {
         const [token] = data;
         if (token.getType() === "ai" && token.text) {
@@ -285,6 +474,9 @@ export async function* streamAssistantResponse({
       }
     }
   } catch (error) {
+    if (signal?.aborted || (error instanceof Error && error.name === "AbortError")) {
+      return;
+    }
     console.error("Error during AI agent stream:", error);
     throw toFriendlyAiError(error);
   }

@@ -1,18 +1,44 @@
 import { model, Schema, Types, type InferSchemaType } from "mongoose";
 
+const memoryFactSchema = new Schema(
+  {
+    content: {
+      type: String,
+      required: true,
+      trim: true,
+      maxlength: 300,
+    },
+    category: {
+      type: String,
+      enum: ["identity", "preference", "goal", "context", "general"],
+      default: "general",
+    },
+    createdAt: {
+      type: Date,
+      default: Date.now,
+    },
+  },
+  { _id: true },
+);
+
 const contextSchema = new Schema(
   {
     user: {
       type: Schema.Types.ObjectId,
       ref: "User",
       required: true,
+      unique: true,
       index: true,
     },
     description: {
       type: String,
-      required: true,
+      required: false,
+      default: "",
       trim: true,
-      minlength: 1,
+    },
+    facts: {
+      type: [memoryFactSchema],
+      default: [],
     },
   },
   {
@@ -21,7 +47,7 @@ const contextSchema = new Schema(
 );
 
 export type ContextDocument = InferSchemaType<typeof contextSchema> & {
-    _id: Types.ObjectId
-}
+  _id: Types.ObjectId;
+};
 
-export const contextModel = model("Context",contextSchema)
+export const contextModel = model("Context", contextSchema);

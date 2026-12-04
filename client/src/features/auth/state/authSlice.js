@@ -1,5 +1,12 @@
 import { createSlice } from "@reduxjs/toolkit";
-import { bootstrapSession, login, logout, refresh, register } from "./authThunk";
+import {
+  bootstrapSession,
+  login,
+  logout,
+  logoutAll,
+  refresh,
+  register,
+} from "./authThunk";
 
 const initialState = {
   user: null,
@@ -55,6 +62,14 @@ let authSlice = createSlice({
       .addCase(logout.rejected,() => ({
         ...initialState,
         initialized:true
+      }))
+      .addCase(logoutAll.fulfilled, () => ({
+        ...initialState,
+        initialized: true,
+      }))
+      .addCase(logoutAll.rejected, () => ({
+        ...initialState,
+        initialized: true,
       }))
       // --- then all addMatcher calls ---
       .addMatcher(

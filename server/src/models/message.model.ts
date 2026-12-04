@@ -27,6 +27,23 @@ const messageSchema = new Schema(
       },
     ],
     toolCallId:String,
+    sources: [
+      {
+        documentId: String,
+        fileName: String,
+        pageNumber: Number,
+        chunkIndex: Number,
+        score: Number,
+        snippet: String,
+      },
+    ],
+    images: [
+      {
+        dataUrl: String,
+        mimeType: String,
+        name: String,
+      },
+    ],
   },
   {
     timestamps: true,

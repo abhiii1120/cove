@@ -1,8 +1,12 @@
 import { createSlice } from "@reduxjs/toolkit";
 import {
+  deleteChatSession,
   fetchConversation,
   fetchConversations,
+  removeConversationDocument,
+  renameChatSession,
   sendChatMessage,
+  uploadConversationDocument,
 } from "./sessionThunk";
 
 let initialState = {
@@ -11,6 +15,7 @@ let initialState = {
   listStatus: "idle", // status of fetchConversations
   detailStatus: {}, // per-conversation-id status map for fetchConversations
   sendStatus: "idle", // status of sendChatMessage
+  uploadStatus: "idle", // status of uploadConversationDocument
   error: null,
 };
 
@@ -29,16 +34,33 @@ const sessionSlice = createSlice({
       state.activeSessionId = action.payload;
     },
     streamOptimisticStarted(state, action) {
-      const { sessionId, title, userMessage, aiMessage, isTempSession } =
-        action.payload;
+      const {
+        sessionId,
+        title,
+        userMessage,
+        aiMessage,
+        isTempSession,
+        regenerate,
+      } = action.payload;
       const existing = state.sessions.find((item) => item.id === sessionId);
 
       if (existing) {
-        existing.messages = [
-          ...(existing.messages || []),
-          userMessage,
-          aiMessage,
-        ];
+        let baseMessages = existing.messages || [];
+        if (regenerate) {
+          let lastUserIdx = -1;
+          for (let i = baseMessages.length - 1; i >= 0; i--) {
+            if (baseMessages[i].author === "user") {
+              lastUserIdx = i;
+              break;
+            }
+          }
+          if (lastUserIdx >= 0) {
+            baseMessages = baseMessages.slice(0, lastUserIdx + 1);
+          }
+          existing.messages = [...baseMessages, aiMessage];
+        } else {
+          existing.messages = [...baseMessages, userMessage, aiMessage];
+        }
         existing.updatedAt = aiMessage.createdAt;
       } else {
         state.sessions.unshift({
@@ -94,6 +116,18 @@ const sessionSlice = createSlice({
         aiMessage.content += text;
       }
     },
+    streamSourcesAttached(state, action) {
+      const { aiMessageId, sources } = action.payload;
+      const session = state.sessions.find(
+        (item) => item.id === state.activeSessionId,
+      );
+      const aiMessage = session?.messages?.find(
+        (item) => item.id === aiMessageId,
+      );
+      if (aiMessage) {
+        aiMessage.sources = sources;
+      }
+    },
     clearSessions() {
       return { ...initialState };
     },
@@ -105,6 +139,13 @@ const sessionSlice = createSlice({
       const session = state.sessions.find((item) => item.id === conversationId);
       if (session && title) {
         session.title = title;
+      }
+    },
+    localSessionRemoved(state, action) {
+      const sessionId = action.payload;
+      state.sessions = state.sessions.filter((item) => item.id !== sessionId);
+      if (state.activeSessionId === sessionId) {
+        state.activeSessionId = null;
       }
     },
     streamFinished(state, action) {
@@ -167,8 +208,20 @@ const sessionSlice = createSlice({
         state.sendStatus = "loading";
         state.error = null;
       })
-      .addCase(sendChatMessage.fulfilled, (state) => {
+      .addCase(sendChatMessage.fulfilled, (state, action) => {
         state.sendStatus = "succeeded";
+        if (action.payload?.aborted) {
+          const session = state.sessions.find(
+            (item) => item.id === state.activeSessionId,
+          );
+          if (session?.messages) {
+            session.messages = session.messages
+              .map((msg) =>
+                msg.isStreaming ? { ...msg, isStreaming: false } : msg,
+              )
+              .filter((msg) => !(msg.author === "ai" && msg.content === ""));
+          }
+        }
       })
       .addCase(sendChatMessage.rejected, (state, action) => {
         state.sendStatus = "failed";
@@ -209,6 +262,95 @@ const sessionSlice = createSlice({
             state.activeSessionId = null;
           }
         }
+      })
+      .addCase(uploadConversationDocument.pending, (state) => {
+        state.uploadStatus = "loading";
+        state.error = null;
+      })
+      .addCase(uploadConversationDocument.fulfilled, (state, action) => {
+        state.uploadStatus = "succeeded";
+        const { conversationId, title, document, localSessionId } =
+          action.payload;
+        const existing = state.sessions.find(
+          (item) => item.id === conversationId,
+        );
+
+        if (existing) {
+          existing.documents = [...(existing.documents || []), document];
+        } else if (localSessionId) {
+          const localIndex = state.sessions.findIndex(
+            (item) => item.id === localSessionId,
+          );
+          if (localIndex >= 0) {
+            const local = state.sessions[localIndex];
+            local.id = conversationId;
+            if (!local.messages?.length) {
+              local.title = title || local.title;
+            }
+            local.isLocal = false;
+            local.documents = [...(local.documents || []), document];
+          } else {
+            state.sessions.unshift({
+              id: conversationId,
+              title,
+              createdAt: document.createdAt,
+              updatedAt: document.createdAt,
+              messages: [],
+              documents: [document],
+            });
+          }
+        } else {
+          state.sessions.unshift({
+            id: conversationId,
+            title,
+            createdAt: document.createdAt,
+            updatedAt: document.createdAt,
+            messages: [],
+            documents: [document],
+          });
+        }
+
+        state.activeSessionId = conversationId;
+        state.detailStatus[conversationId] = "succeeded";
+      })
+      .addCase(uploadConversationDocument.rejected, (state, action) => {
+        state.uploadStatus = "failed";
+        state.error = action.payload || action.error.message;
+      })
+      .addCase(removeConversationDocument.fulfilled, (state, action) => {
+        const { conversationId, documentId } = action.payload;
+        const session = state.sessions.find(
+          (item) => item.id === conversationId,
+        );
+        if (session?.documents) {
+          session.documents = session.documents.filter(
+            (doc) => doc.id !== documentId,
+          );
+        }
+      })
+      .addCase(removeConversationDocument.rejected, (state, action) => {
+        state.error = action.payload || action.error.message;
+      })
+      .addCase(renameChatSession.fulfilled, (state, action) => {
+        const { id, title, updatedAt } = action.payload;
+        const session = state.sessions.find((item) => item.id === id);
+        if (session) {
+          session.title = title;
+          if (updatedAt) session.updatedAt = updatedAt;
+        }
+      })
+      .addCase(renameChatSession.rejected, (state, action) => {
+        state.error = action.payload || action.error.message;
+      })
+      .addCase(deleteChatSession.fulfilled, (state, action) => {
+        const deletedId = action.payload;
+        state.sessions = state.sessions.filter((item) => item.id !== deletedId);
+        if (state.activeSessionId === deletedId) {
+          state.activeSessionId = null;
+        }
+      })
+      .addCase(deleteChatSession.rejected, (state, action) => {
+        state.error = action.payload || action.error.message;
       });
   },
 });
@@ -218,10 +360,12 @@ export const {
   createLocalSession,
   setActiveSession,
   streamOptimisticStarted,
+  streamSourcesAttached,
   streamStarted,
   streamChunkAppended,
   clearSessions,
   clearChatError,
+  localSessionRemoved,
   sessionTitleUpdated,
   streamFinished,
 } = sessionSlice.actions;

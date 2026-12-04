@@ -39,7 +39,7 @@ class UserDao {
         return userModel.findByIdAndUpdate(
             userId,
             { $set: update },
-            { new: true },
+            { returnDocument: "after" },
         );
     }
    

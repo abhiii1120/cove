@@ -155,24 +155,189 @@ const markdownComponents = {
   },
 };
 
-export default function MessageContent({ message }) {
+function SourceCitations({ sources }) {
+  const [expandedIndex, setExpandedIndex] = useState(null);
+
+  if (!sources?.length) return null;
+
+  return (
+    <div className="mt-3 border-t border-white/[0.06] pt-2.5">
+      <div className="flex flex-wrap items-center gap-1.5">
+        <span className="mr-1 text-xs font-medium text-white/45">Sources:</span>
+        {sources.map((src, idx) => {
+          const isOpen = expandedIndex === idx;
+          const label = src.pageNumber
+            ? `${src.fileName} · p. ${src.pageNumber}`
+            : src.fileName;
+          return (
+            <button
+              key={`${src.documentId}-${src.chunkIndex}-${idx}`}
+              type="button"
+              onClick={() => setExpandedIndex(isOpen ? null : idx)}
+              className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs transition-colors ${
+                isOpen
+                  ? "border-white/25 bg-[#2A2A2A] text-white"
+                  : "border-white/10 bg-[#171717] text-white/70 hover:border-white/20 hover:text-white"
+              }`}
+            >
+              <span className="truncate max-w-44">{label}</span>
+              <span className="text-white/40">
+                {Math.round((src.score || 0) * 100)}%
+              </span>
+            </button>
+          );
+        })}
+      </div>
+
+      {expandedIndex !== null && sources[expandedIndex] && (
+        <div className="mt-2 rounded-xl border border-white/[0.08] bg-[#171717] p-3 text-xs leading-relaxed text-white/75">
+          <p className="mb-1 font-medium text-white/90">
+            {sources[expandedIndex].fileName}
+            {sources[expandedIndex].pageNumber
+              ? ` (Page ${sources[expandedIndex].pageNumber})`
+              : ""}
+            {" · "}
+            {Math.round((sources[expandedIndex].score || 0) * 100)}% match
+          </p>
+          <p className="text-white/65">{sources[expandedIndex].snippet}</p>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function MessageActions({ content, canRegenerate, onRegenerate }) {
+  const [copied, setCopied] = useState(false);
+
+  const handleCopy = async () => {
+    try {
+      await navigator.clipboard.writeText(content || "");
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1800);
+    } catch {
+      // clipboard unavailable
+    }
+  };
+
+  return (
+    <div className="mt-2 flex items-center gap-1.5 text-xs text-white/45">
+      <button
+        type="button"
+        onClick={handleCopy}
+        title="Copy response"
+        className="inline-flex items-center gap-1 rounded-lg px-2 py-1 transition-colors hover:bg-white/[0.08] hover:text-white/85"
+      >
+        {copied ? (
+          <>
+            <svg viewBox="0 0 24 24" fill="none" className="h-3.5 w-3.5">
+              <path
+                d="M5 13l4 4L19 7"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
+            <span>Copied</span>
+          </>
+        ) : (
+          <>
+            <svg viewBox="0 0 24 24" fill="none" className="h-3.5 w-3.5">
+              <rect
+                x="9"
+                y="9"
+                width="11"
+                height="11"
+                rx="2"
+                stroke="currentColor"
+                strokeWidth="1.6"
+              />
+              <path
+                d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"
+                stroke="currentColor"
+                strokeWidth="1.6"
+              />
+            </svg>
+            <span>Copy</span>
+          </>
+        )}
+      </button>
+
+      {canRegenerate && onRegenerate && (
+        <button
+          type="button"
+          onClick={onRegenerate}
+          title="Regenerate response"
+          className="inline-flex items-center gap-1 rounded-lg px-2 py-1 transition-colors hover:bg-white/[0.08] hover:text-white/85"
+        >
+          <svg viewBox="0 0 24 24" fill="none" className="h-3.5 w-3.5">
+            <path
+              d="M3 12a9 9 0 0 1 15.36-6.36L21 8M21 3v5h-5M21 12a9 9 0 0 1-15.36 6.36L3 16M3 21v-5h5"
+              stroke="currentColor"
+              strokeWidth="1.6"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
+          <span>Regenerate</span>
+        </button>
+      )}
+    </div>
+  );
+}
+
+export default function MessageContent({
+  message,
+  canRegenerate = false,
+  onRegenerate,
+}) {
   if (message.author === "ai") {
     return (
-      <div className={markdownClassName}>
-        <ReactMarkdown
-          remarkPlugins={[remarkGfm]}
-          rehypePlugins={[[rehypeHighlight, { detect: true }]]}
-          components={markdownComponents}
-        >
-          {message.content}
-        </ReactMarkdown>
+      <div>
+        <div className={markdownClassName}>
+          <ReactMarkdown
+            remarkPlugins={[remarkGfm]}
+            rehypePlugins={[[rehypeHighlight, { detect: true }]]}
+            components={markdownComponents}
+          >
+            {message.content}
+          </ReactMarkdown>
+        </div>
+        {!message.isStreaming && (
+          <>
+            <SourceCitations sources={message.sources} />
+            {message.content && (
+              <MessageActions
+                content={message.content}
+                canRegenerate={canRegenerate}
+                onRegenerate={onRegenerate}
+              />
+            )}
+          </>
+        )}
       </div>
     );
   }
 
   return (
-    <p className="whitespace-pre-wrap text-[15px] leading-relaxed text-[#F3F4F6]">
-      {message.content}
-    </p>
+    <div className="space-y-2">
+      {message.images?.length > 0 && (
+        <div className="flex flex-wrap gap-2">
+          {message.images.map((img, idx) => (
+            <img
+              key={`${img.name || "img"}-${idx}`}
+              src={img.dataUrl}
+              alt={img.name || "Uploaded attachment"}
+              className="max-h-56 max-w-60 rounded-xl border border-white/10 object-cover"
+            />
+          ))}
+        </div>
+      )}
+      {message.content && (
+        <p className="whitespace-pre-wrap text-[15px] leading-relaxed text-[#F3F4F6]">
+          {message.content}
+        </p>
+      )}
+    </div>
   );
 }

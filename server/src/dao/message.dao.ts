@@ -6,7 +6,15 @@ import {
 
 class MessageDao {
   async createMessage(messageData: Message): Promise<messageDocument> {
-    let { content, author, conversation, toolCallId, toolCalls } = messageData;
+    const {
+      content,
+      author,
+      conversation,
+      toolCallId,
+      toolCalls,
+      sources,
+      images,
+    } = messageData;
 
     const message = await messageModel.create({
       content,
@@ -14,6 +22,8 @@ class MessageDao {
       conversation,
       toolCallId,
       toolCalls,
+      ...(sources?.length ? { sources } : {}),
+      ...(images?.length ? { images } : {}),
     });
     return message;
   }
@@ -31,8 +41,37 @@ class MessageDao {
       createdAt: message.createdAt,
       updatedAt: message.updatedAt,
       toolCallId: message.toolCallId,
-      toolCalls: message.toolCalls
+      toolCalls: message.toolCalls,
+      sources: message.sources?.map((s) => ({
+        documentId: s.documentId ?? "",
+        fileName: s.fileName ?? "",
+        pageNumber: s.pageNumber ?? null,
+        chunkIndex: s.chunkIndex ?? 0,
+        score: s.score ?? 0,
+        snippet: s.snippet ?? "",
+      })),
+      images: message.images?.map((img) => ({
+        dataUrl: img.dataUrl ?? "",
+        mimeType: img.mimeType ?? "image/png",
+        name: img.name ?? null,
+      })),
     }));
+  }
+
+  async deleteTrailingAssistantMessages(conversationId: string) {
+    const lastUserMessage = await messageModel
+      .findOne({ conversation: conversationId, author: "user" })
+      .sort({ _id: -1 })
+      .lean();
+
+    if (!lastUserMessage) return null;
+
+    await messageModel.deleteMany({
+      conversation: conversationId,
+      _id: { $gt: lastUserMessage._id },
+    });
+
+    return lastUserMessage;
   }
 }
 

@@ -29,7 +29,7 @@ class SessionDao {
     return SessionModel.findByIdAndUpdate(
       sessionId,
       {isRevoked:true},
-      {new:true}
+      { returnDocument: "after" }
     )
   }
 
@@ -37,6 +37,24 @@ class SessionDao {
     return SessionModel.updateMany(
       {userId,isRevoked:false},
       {isRevoked:true}
+    );
+  }
+
+  async findActiveByUser(userId: string) {
+    return SessionModel.find({
+      userId,
+      isRevoked: false,
+      expiresAt: { $gt: new Date() },
+    })
+      .sort({ lastUsedAt: -1, createdAt: -1 })
+      .lean();
+  }
+
+  async revokeByIdAndUser(sessionId: string, userId: string) {
+    return SessionModel.findOneAndUpdate(
+      { _id: sessionId, userId, isRevoked: false },
+      { isRevoked: true },
+      { returnDocument: "after" },
     );
   }
 }
