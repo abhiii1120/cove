@@ -155,6 +155,17 @@ export function formatError(error: unknown): FormattedError {
     };
   }
 
+  if (name === "MulterError") {
+    const code = errObj.code;
+    return {
+      statusCode: StatusCodes.BAD_REQUEST,
+      message:
+        code === "LIMIT_FILE_SIZE"
+          ? "File is too large. Maximum allowed size is 10 MB."
+          : "Unable to process uploaded file.",
+    };
+  }
+
   const rawMessage = error instanceof Error ? error.message : "";
   const statusCode = getNumericStatus(errObj) ?? StatusCodes.INTERNAL_SERVER_ERROR;
 

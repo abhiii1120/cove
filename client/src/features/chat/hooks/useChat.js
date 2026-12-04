@@ -2,7 +2,13 @@ import { logout } from "@/features/auth/state/authThunk";
 import { useEffect, useMemo } from "react";
 import { useDispatch, useSelector } from "react-redux";
 import { useNavigate } from "react-router";
-import { fetchConversation, fetchConversations, sendChatMessage } from "../state/sessionThunk";
+import {
+  fetchConversation,
+  fetchConversations,
+  removeConversationDocument,
+  sendChatMessage,
+  uploadConversationDocument,
+} from "../state/sessionThunk";
 import {
   clearChatError,
   createLocalSession,
@@ -25,6 +31,7 @@ export let useChat = () => {
     listStatus,
     detailStatus,
     sendStatus,
+    uploadStatus,
     error,
   } = useSelector((state) => state.chatSession);
 
@@ -68,18 +75,40 @@ export let useChat = () => {
     dispatch(clearChatError());
   };
 
+  const uploadDocument = (file) =>
+    dispatch(
+      uploadConversationDocument({
+        file,
+        conversationId: activeSession?.isLocal ? undefined : activeSession?.id,
+        localSessionId: activeSession?.isLocal ? activeSession.id : undefined,
+      }),
+    ).unwrap();
+
+  const removeDocument = (documentId) => {
+    if (!activeSession?.id || activeSession.isLocal) return Promise.resolve();
+    return dispatch(
+      removeConversationDocument({
+        documentId,
+        conversationId: activeSession.id,
+      }),
+    ).unwrap();
+  };
+
   return {
     handleLogout,
     activeSession,
     activeSessionId,
     listStatus,
     sendStatus,
+    uploadStatus,
     activeSessionStatus : activeSessionId ? detailStatus[activeSessionId]:null,
     error,
     clearError,
     createSession,
     setActive,
     sendMessage,
+    uploadDocument,
+    removeDocument,
     sessions
   };
 };

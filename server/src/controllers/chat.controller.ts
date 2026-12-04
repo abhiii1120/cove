@@ -8,6 +8,9 @@ import unauthorizedError from "../utils/errors/unauthorized.js";
 import { conversationDao } from "../dao/conversation.dao.js";
 import { messageDao } from "../dao/message.dao.js";
 import { contextDao } from "../dao/context.dao.js";
+import { documentDao } from "../dao/document.dao.js";
+import { retrieveRelevantChunks } from "../services/rag.service.js";
+import type { DocumentSource } from "../types/chat.js";
 import notFound from "../utils/errors/notFound.js";
 import { toFriendlyAiError } from "../utils/errors/formatError.js";
 
@@ -58,7 +61,19 @@ export const getConversation = async (req: Request, res: Response) => {
     throw new notFound("Conversation not found");
   }
 
-  const messages = (await messageDao.findMessagesByConversation(conversation._id.toString())).filter((message) => message.author === "user" || (message.author === "ai" && message.toolCalls?.length === 0));
+  const [rawMessages, documents] = await Promise.all([
+    messageDao.findMessagesByConversation(conversation._id.toString()),
+    documentDao.findDocumentsByConversation(
+      conversation._id.toString(),
+      user.userId,
+    ),
+  ]);
+
+  const messages = rawMessages.filter(
+    (message) =>
+      message.author === "user" ||
+      (message.author === "ai" && message.toolCalls?.length === 0),
+  );
 
   res.status(200).json({
     conversation: {
@@ -66,10 +81,20 @@ export const getConversation = async (req: Request, res: Response) => {
       title: conversation.title,
       createdAt: conversation.createdAt,
       updatedAt: conversation.updatedAt,
+      documents: documents.map((doc) => ({
+        id: doc._id.toString(),
+        fileName: doc.fileName,
+        mimeType: doc.mimeType,
+        fileSize: doc.fileSize,
+        chunkCount: doc.chunkCount,
+        pageCount: doc.pageCount,
+        createdAt: doc.createdAt,
+      })),
       messages: messages.map((message) => ({
         id: message._id.toString(),
         author: message.author,
         content: message.content,
+        sources: message.sources ?? [],
         createdAt: message.createdAt,
       })),
     },
@@ -138,10 +163,20 @@ export const chatController = async (
     conversation: conversationId,
   });
 
-  const [messages, userMemory] = await Promise.all([
+  const [messages, userMemory, retrievedChunks] = await Promise.all([
     messageDao.findMessagesByConversation(conversationId),
     userMemoryPromise,
+    retrieveRelevantChunks({
+      conversationId,
+      userId: user.userId,
+      query: message,
+      topK: 5,
+    }),
   ]);
+
+  const sources: DocumentSource[] = retrievedChunks.map(
+    ({ content: _content, ...source }) => source,
+  );
 
   res.setHeader("Content-Type", "text/event-stream");
   res.setHeader("Cache-Control", "no-cache");
@@ -150,11 +185,16 @@ export const chatController = async (
   res.setHeader("X-Conversation-Title", encodeURIComponent(conversationTitle));
   res.flushHeaders?.();
 
+  if (sources.length > 0) {
+    res.write(`event: sources\ndata: ${JSON.stringify(sources)}\n\n`);
+  }
+
   try {
     for await (const item of streamAssistantResponse({
       messages,
       userId: user.userId,
       ...(userMemory ? { userMemory } : {}),
+      retrievedChunks,
     })) {
       if (item.event === "token") {
         res.write(`data: ${JSON.stringify(item.text)}\n\n`);
@@ -164,6 +204,9 @@ export const chatController = async (
           author: "ai",
           conversation: conversationId,
           toolCalls: item.toolCalls,
+          ...(item.toolCalls.length === 0 && sources.length > 0
+            ? { sources }
+            : {}),
         });
       } else if (item.event === "persist_tool") {
         await messageDao.createMessage({

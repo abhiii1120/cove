@@ -15,3 +15,9 @@ export const conversationIdValidation = [
     .isMongoId()
     .withMessage('Conversation ID must be a valid mongodb objectId')
 ]
+
+export const documentIdValidation = [
+  param("documentId")
+    .isMongoId()
+    .withMessage("Document ID must be a valid mongodb objectId"),
+];

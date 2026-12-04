@@ -155,17 +155,71 @@ const markdownComponents = {
   },
 };
 
+function SourceCitations({ sources }) {
+  const [expandedIndex, setExpandedIndex] = useState(null);
+
+  if (!sources?.length) return null;
+
+  return (
+    <div className="mt-3 border-t border-white/[0.06] pt-2.5">
+      <div className="flex flex-wrap items-center gap-1.5">
+        <span className="mr-1 text-xs font-medium text-white/45">Sources:</span>
+        {sources.map((src, idx) => {
+          const isOpen = expandedIndex === idx;
+          const label = src.pageNumber
+            ? `${src.fileName} · p. ${src.pageNumber}`
+            : src.fileName;
+          return (
+            <button
+              key={`${src.documentId}-${src.chunkIndex}-${idx}`}
+              type="button"
+              onClick={() => setExpandedIndex(isOpen ? null : idx)}
+              className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs transition-colors ${
+                isOpen
+                  ? "border-white/25 bg-[#2A2A2A] text-white"
+                  : "border-white/10 bg-[#171717] text-white/70 hover:border-white/20 hover:text-white"
+              }`}
+            >
+              <span className="truncate max-w-44">{label}</span>
+              <span className="text-white/40">
+                {Math.round((src.score || 0) * 100)}%
+              </span>
+            </button>
+          );
+        })}
+      </div>
+
+      {expandedIndex !== null && sources[expandedIndex] && (
+        <div className="mt-2 rounded-xl border border-white/[0.08] bg-[#171717] p-3 text-xs leading-relaxed text-white/75">
+          <p className="mb-1 font-medium text-white/90">
+            {sources[expandedIndex].fileName}
+            {sources[expandedIndex].pageNumber
+              ? ` (Page ${sources[expandedIndex].pageNumber})`
+              : ""}
+            {" · "}
+            {Math.round((sources[expandedIndex].score || 0) * 100)}% match
+          </p>
+          <p className="text-white/65">{sources[expandedIndex].snippet}</p>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function MessageContent({ message }) {
   if (message.author === "ai") {
     return (
-      <div className={markdownClassName}>
-        <ReactMarkdown
-          remarkPlugins={[remarkGfm]}
-          rehypePlugins={[[rehypeHighlight, { detect: true }]]}
-          components={markdownComponents}
-        >
-          {message.content}
-        </ReactMarkdown>
+      <div>
+        <div className={markdownClassName}>
+          <ReactMarkdown
+            remarkPlugins={[remarkGfm]}
+            rehypePlugins={[[rehypeHighlight, { detect: true }]]}
+            components={markdownComponents}
+          >
+            {message.content}
+          </ReactMarkdown>
+        </div>
+        {!message.isStreaming && <SourceCitations sources={message.sources} />}
       </div>
     );
   }

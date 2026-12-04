@@ -1,6 +1,7 @@
 import { Router } from "express";
 import {
   conversationIdValidation,
+  documentIdValidation,
   sendMessageValidation,
 } from "../validations/chat.validation.js";
 import { validateRequest } from "../validations/validate-request.js";
@@ -10,6 +11,11 @@ import {
   getConversation,
   listConversation,
 } from "../controllers/chat.controller.js";
+import {
+  deleteDocument,
+  uploadDocument,
+  uploadMiddleware,
+} from "../controllers/document.controller.js";
 import { authUserMiddleware } from "../middlewares/auth-user.js";
 
 const chatRouter = Router();
@@ -33,6 +39,21 @@ chatRouter.post(
   validateRequest,
   authUserMiddleware,
   asyncHandler(chatController),
+);
+
+chatRouter.post(
+  "/documents",
+  authUserMiddleware,
+  uploadMiddleware.single("file"),
+  asyncHandler(uploadDocument),
+);
+
+chatRouter.delete(
+  "/documents/:documentId",
+  authUserMiddleware,
+  documentIdValidation,
+  validateRequest,
+  asyncHandler(deleteDocument),
 );
 
 export { chatRouter };

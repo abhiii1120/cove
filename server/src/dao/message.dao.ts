@@ -6,7 +6,8 @@ import {
 
 class MessageDao {
   async createMessage(messageData: Message): Promise<messageDocument> {
-    let { content, author, conversation, toolCallId, toolCalls } = messageData;
+    const { content, author, conversation, toolCallId, toolCalls, sources } =
+      messageData;
 
     const message = await messageModel.create({
       content,
@@ -14,6 +15,7 @@ class MessageDao {
       conversation,
       toolCallId,
       toolCalls,
+      ...(sources?.length ? { sources } : {}),
     });
     return message;
   }
@@ -31,7 +33,15 @@ class MessageDao {
       createdAt: message.createdAt,
       updatedAt: message.updatedAt,
       toolCallId: message.toolCallId,
-      toolCalls: message.toolCalls
+      toolCalls: message.toolCalls,
+      sources: message.sources?.map((s) => ({
+        documentId: s.documentId ?? "",
+        fileName: s.fileName ?? "",
+        pageNumber: s.pageNumber ?? null,
+        chunkIndex: s.chunkIndex ?? 0,
+        score: s.score ?? 0,
+        snippet: s.snippet ?? "",
+      })),
     }));
   }
 }

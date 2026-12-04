@@ -54,10 +54,23 @@ export const chatService = {
   getConversation(conversationId) {
     return httpClient.get(`/chat/conversations/${conversationId}`);
   },
+  uploadDocument(file, conversationId) {
+    const formData = new FormData();
+    formData.append("file", file);
+    if (conversationId) {
+      formData.append("conversationId", conversationId);
+    }
+    return httpClient.post("/chat/documents", formData, {
+      headers: { "Content-Type": undefined },
+    });
+  },
+  deleteDocument(documentId) {
+    return httpClient.delete(`/chat/documents/${documentId}`);
+  },
   async sendMessageStream(
     message,
     conversationId,
-    { onStart, onChunk, onTitle, signal } = {},
+    { onStart, onChunk, onTitle, onSources, signal } = {},
   ) {
     const res = await postConversationStream(
       {
@@ -134,6 +147,16 @@ export const chatService = {
             if (parsed?.title) onTitle?.(parsed);
           } catch {
             // ignore malformed title event
+          }
+          continue;
+        }
+
+        if (eventType === "sources") {
+          try {
+            const parsed = JSON.parse(rawData);
+            if (Array.isArray(parsed)) onSources?.(parsed);
+          } catch {
+            // ignore malformed sources event
           }
           continue;
         }

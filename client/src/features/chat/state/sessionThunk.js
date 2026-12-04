@@ -5,6 +5,7 @@ import {
   sessionTitleUpdated,
   streamChunkAppended,
   streamOptimisticStarted,
+  streamSourcesAttached,
   streamStarted,
   streamFinished,
 } from "./sessionSlice";
@@ -105,6 +106,9 @@ export const sendChatMessage = createAsyncThunk(
             dispatch(sessionTitleUpdated({ conversationId: targetId, title }));
           }
         },
+        onSources: (sources) => {
+          dispatch(streamSourcesAttached({ aiMessageId, sources }));
+        },
       });
 
       dispatch(
@@ -123,5 +127,29 @@ export const sendChatMessage = createAsyncThunk(
   {
     condition: (_, { getState }) =>
       getState().chatSession.sendStatus !== "loading",
+  },
+);
+
+export const uploadConversationDocument = createAsyncThunk(
+  "chatSession/uploadDocument",
+  async ({ file, conversationId, localSessionId }, { rejectWithValue }) => {
+    try {
+      const { data } = await chatService.uploadDocument(file, conversationId);
+      return { ...data, localSessionId };
+    } catch (error) {
+      return rejectWithValue(parseError(error));
+    }
+  },
+);
+
+export const removeConversationDocument = createAsyncThunk(
+  "chatSession/removeDocument",
+  async ({ documentId, conversationId }, { rejectWithValue }) => {
+    try {
+      await chatService.deleteDocument(documentId);
+      return { documentId, conversationId };
+    } catch (error) {
+      return rejectWithValue(parseError(error));
+    }
   },
 );

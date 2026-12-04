@@ -54,6 +54,33 @@ function IconArrowUp({ className = "h-4 w-4" }) {
   );
 }
 
+function IconPlusSmall({ className = "h-4.5 w-4.5" }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" className={className}>
+      <path
+        d="M12 5v14M5 12h14"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+}
+
+function IconFile({ className = "h-3.5 w-3.5" }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" className={className}>
+      <path
+        d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8l-6-6Z"
+        stroke="currentColor"
+        strokeWidth="1.6"
+        strokeLinejoin="round"
+      />
+      <path d="M14 2v6h6" stroke="currentColor" strokeWidth="1.6" />
+    </svg>
+  );
+}
+
 const Chat = () => {
   const { user } = useSelector((state) => state.auth);
   const {
@@ -66,17 +93,23 @@ const Chat = () => {
     listStatus,
     sendMessage,
     sendStatus,
+    uploadStatus,
+    uploadDocument,
+    removeDocument,
     sessions,
     setActive,
   } = useChat();
 
   const activeMessages = activeSession?.messages;
+  const attachedDocuments = activeSession?.documents || [];
   const [message, setMessage] = useState("");
+  const [uploadingFileName, setUploadingFileName] = useState("");
   const [menuOpen, setMenuOpen] = useState(false);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [desktopSidebarOpen, setDesktopSidebarOpen] = useState(true);
   const [failedAvatarUrl, setFailedAvatarUrl] = useState(null);
   const messagesEndRef = useRef(null);
+  const fileInputRef = useRef(null);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -94,13 +127,28 @@ const Chat = () => {
   const handleSubmit = async (e) => {
     e.preventDefault();
     const content = message.trim();
-    if (!content || sendStatus === "loading") return;
+    if (!content || sendStatus === "loading" || uploadStatus === "loading") return;
 
     setMessage("");
     try {
       await sendMessage(content);
     } catch {
       setMessage(content);
+    }
+  };
+
+  const handleFileChange = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file || uploadStatus === "loading") return;
+
+    setUploadingFileName(file.name);
+    try {
+      await uploadDocument(file);
+    } catch {
+      // error is displayed in error banner via Redux state
+    } finally {
+      setUploadingFileName("");
     }
   };
 
@@ -361,12 +409,71 @@ const Chat = () => {
 
         {/* Composer */}
         <div className="px-4 pt-1 pb-3">
+          {(attachedDocuments.length > 0 || uploadStatus === "loading") && (
+            <div className="mx-auto mb-2 flex max-w-3xl flex-wrap items-center gap-2">
+              {attachedDocuments.map((doc) => (
+                <div
+                  key={doc.id}
+                  className="inline-flex items-center gap-2 rounded-xl border border-white/10 bg-[#1B1B1B] px-3 py-1.5 text-xs text-white/85"
+                >
+                  <IconFile className="h-3.5 w-3.5 shrink-0 text-white/60" />
+                  <span className="max-w-44 truncate font-medium">
+                    {doc.fileName}
+                  </span>
+                  <span className="text-white/40">
+                    {doc.pageCount
+                      ? `${doc.pageCount}p`
+                      : `${doc.chunkCount} chunks`}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => removeDocument(doc.id)}
+                    aria-label={`Remove ${doc.fileName}`}
+                    className="rounded p-0.5 text-white/45 transition-colors hover:bg-white/10 hover:text-white"
+                  >
+                    ×
+                  </button>
+                </div>
+              ))}
+
+              {uploadStatus === "loading" && (
+                <div className="inline-flex items-center gap-2 rounded-xl border border-white/10 bg-[#1B1B1B] px-3 py-1.5 text-xs text-white/70">
+                  <span className="h-3 w-3 animate-spin rounded-full border-2 border-white/25 border-t-white" />
+                  <span>
+                    Indexing {uploadingFileName || "document"}…
+                  </span>
+                </div>
+              )}
+            </div>
+          )}
+
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept=".pdf,.txt,.md,.markdown,.csv,.json,.js,.ts,.jsx,.tsx,.py,.html,.css,.yaml,.yml,.sql,.log"
+            onChange={handleFileChange}
+            className="hidden"
+          />
+
           <form
             onSubmit={handleSubmit}
             className="mx-auto flex max-w-3xl items-end gap-2 rounded-[26px]
-              border border-white/[0.1] bg-[#212121] px-4 py-2.5
+              border border-white/[0.1] bg-[#212121] px-3 py-2.5
               shadow-lg shadow-black/30 focus-within:border-white/20"
           >
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              disabled={uploadStatus === "loading" || sendStatus === "loading"}
+              title="Attach PDF or text file"
+              aria-label="Attach PDF or text file"
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full
+                text-white/70 transition-colors hover:bg-white/10 hover:text-white
+                disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              <IconPlusSmall className="h-4.5 w-4.5" />
+            </button>
+
             <textarea
               value={message}
               onChange={(e) => setMessage(e.target.value)}
@@ -377,7 +484,11 @@ const Chat = () => {
                 }
               }}
               rows={1}
-              placeholder="Ask anything"
+              placeholder={
+                attachedDocuments.length > 0
+                  ? "Ask anything about your attached files"
+                  : "Ask anything"
+              }
               disabled={sendStatus === "loading"}
               className="max-h-48 flex-1 resize-none bg-transparent py-1 text-[15px]
                 text-[#ECECEC] placeholder-white/40 outline-none
@@ -386,7 +497,11 @@ const Chat = () => {
 
             <button
               type="submit"
-              disabled={!message.trim() || sendStatus === "loading"}
+              disabled={
+                !message.trim() ||
+                sendStatus === "loading" ||
+                uploadStatus === "loading"
+              }
               aria-label={
                 sendStatus === "loading"
                   ? "Generating response"

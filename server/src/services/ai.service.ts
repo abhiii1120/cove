@@ -16,6 +16,7 @@ import {
   updateMemoryTool,
   getWebResultTool,
 } from "./ai/tool.js";
+import type { RetrievedChunk } from "./rag.service.js";
 import { toFriendlyAiError } from "../utils/errors/formatError.js";
 
 const MAX_CONTEXT_MESSAGES = 20;
@@ -61,6 +62,7 @@ function needsAgentTools(message: string): boolean {
 function buildSystemPrompt(
   userMemory: string | undefined,
   includeToolRules: boolean,
+  retrievedChunks: RetrievedChunk[] = [],
 ): string {
   const memorySection =
     userMemory && userMemory !== "No Context found for the user"
@@ -71,6 +73,22 @@ function buildSystemPrompt(
     "You are Cove, a helpful, concise AI assistant.",
     ...(memorySection ? [memorySection] : []),
   ];
+
+  if (retrievedChunks.length > 0) {
+    const formattedChunks = retrievedChunks
+      .map((chunk) => {
+        const label = chunk.pageNumber
+          ? `${chunk.fileName}, p. ${chunk.pageNumber}`
+          : chunk.fileName;
+        return `[Source: ${label}]\n${chunk.content}`;
+      })
+      .join("\n\n---\n\n");
+
+    lines.push(
+      "Document context rules: The user has attached documents to this conversation. Use the excerpts below to answer questions about those documents and cite sources inline like [filename, p. X] (or [filename] when no page number is present). If the answer is not in the excerpts, state that clearly instead of fabricating details.",
+      `Retrieved document excerpts:\n${formattedChunks}`,
+    );
+  }
 
   if (includeToolRules) {
     lines.push(
@@ -185,17 +203,19 @@ export async function* streamAssistantResponse({
   messages,
   userId,
   userMemory,
+  retrievedChunks = [],
 }: {
   messages: MongoMessage[];
   userId: string;
   userMemory?: string;
+  retrievedChunks?: RetrievedChunk[];
 }): AsyncGenerator<StreamEvent> {
   const lastUserMessage =
     [...messages].reverse().find((m) => m.author === "user")?.content ?? "";
 
   const deepThinking = needsDeepThinking(lastUserMessage);
   const useAgent = deepThinking || needsAgentTools(lastUserMessage);
-  const systemPrompt = buildSystemPrompt(userMemory, useAgent);
+  const systemPrompt = buildSystemPrompt(userMemory, useAgent, retrievedChunks);
 
   if (!useAgent) {
     const lcMessages = toLangChainMessages(
