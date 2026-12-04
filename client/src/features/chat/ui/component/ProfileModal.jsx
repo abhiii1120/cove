@@ -1,6 +1,10 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { authService } from "@/features/auth/service/authService";
+import CoveLogo from "@/shared/ui/icons/CoveLogo";
+import IconChevron from "@/shared/ui/icons/IconChevron";
+import IconUser from "@/shared/ui/icons/IconUser";
 import { getInitials, parseError } from "@/shared/utils/utils";
+import ConfirmDialog from "./ConfirmDialog";
 
 function formatUserAgent(ua = "") {
   if (!ua || ua === "unknown") return "Unknown device";
@@ -53,6 +57,28 @@ export default function ProfileModal({
   const [error, setError] = useState("");
   const [revokingId, setRevokingId] = useState(null);
   const [loggingOutAll, setLoggingOutAll] = useState(false);
+  const [confirmAction, setConfirmAction] = useState(null);
+  const [categoryOpen, setCategoryOpen] = useState(false);
+  const categoryMenuRef = useRef(null);
+
+  const MEMORY_CATEGORIES = [
+    { value: "general", label: "General" },
+    { value: "identity", label: "Identity" },
+    { value: "preference", label: "Preference" },
+    { value: "goal", label: "Goal" },
+    { value: "context", label: "Context" },
+  ];
+
+  useEffect(() => {
+    if (!categoryOpen) return;
+    const handleOutside = (e) => {
+      if (categoryMenuRef.current && !categoryMenuRef.current.contains(e.target)) {
+        setCategoryOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handleOutside);
+    return () => document.removeEventListener("mousedown", handleOutside);
+  }, [categoryOpen]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -79,15 +105,26 @@ export default function ProfileModal({
     };
 
     loadProfileAndMemory();
+    return () => {
+      active = false;
+    };
+  }, [isOpen]);
+
+  useEffect(() => {
+    if (!isOpen) return;
     const onKeyDown = (e) => {
-      if (e.key === "Escape") onClose();
+      if (e.key !== "Escape" || confirmAction) return;
+      if (categoryOpen) {
+        setCategoryOpen(false);
+        return;
+      }
+      onClose();
     };
     document.addEventListener("keydown", onKeyDown);
     return () => {
-      active = false;
       document.removeEventListener("keydown", onKeyDown);
     };
-  }, [isOpen, onClose]);
+  }, [isOpen, onClose, confirmAction, categoryOpen]);
 
   if (!isOpen) return null;
 
@@ -110,6 +147,7 @@ export default function ProfileModal({
     setLoggingOutAll(true);
     try {
       await onLogoutAll();
+      setConfirmAction(null);
       onClose();
     } finally {
       setLoggingOutAll(false);
@@ -159,6 +197,7 @@ export default function ProfileModal({
     try {
       await authService.clearMemoryFacts();
       setFacts([]);
+      setConfirmAction(null);
     } catch (err) {
       setError(parseError(err));
     } finally {
@@ -168,32 +207,124 @@ export default function ProfileModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-xs"
-      onClick={onClose}
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="profile-modal-title"
+      className="fixed inset-0 z-50 flex h-screen w-full bg-[#0D0D0D] text-[#ECECEC]"
     >
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="profile-modal-title"
-        onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-lg overflow-hidden rounded-2xl border border-white/10 bg-[#171717] text-[#ECECEC] shadow-2xl"
-      >
-        <div className="flex items-center justify-between border-b border-white/[0.08] px-5 py-4">
-          <h2 id="profile-modal-title" className="text-base font-semibold">
-            Profile & Settings
-          </h2>
+      {/* Left Settings Sidebar (matches ChatSidebar) */}
+      <aside className="hidden w-64 shrink-0 flex-col border-r border-white/[0.08] bg-[#171717] md:flex">
+        <div className="flex items-center justify-between px-3 pt-3 pb-2">
+          <button
+            type="button"
+            onClick={onClose}
+            className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-sm font-semibold tracking-tight text-white transition-colors hover:bg-[#212121]"
+          >
+            <CoveLogo className="h-5 w-5 text-white" />
+            <span>Cove</span>
+          </button>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Back to chat"
+            className="rounded-lg px-2 py-1 text-xs text-white/60 transition-colors hover:bg-[#212121] hover:text-white"
+          >
+            ← Back
+          </button>
+        </div>
+
+        <nav className="flex-1 space-y-1 px-2 py-3">
+          <p className="px-3 pb-1.5 text-xs font-medium text-white/40">
+            Settings
+          </p>
+          <button
+            type="button"
+            onClick={() => setActiveTab("account")}
+            className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm transition-colors ${
+              activeTab === "account"
+                ? "bg-[#262626] font-medium text-white"
+                : "text-white/75 hover:bg-[#212121] hover:text-white"
+            }`}
+          >
+            <IconUser className="h-4 w-4 shrink-0 text-white/75" />
+            <span>Account & Sessions</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab("memory")}
+            className={`flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm transition-colors ${
+              activeTab === "memory"
+                ? "bg-[#262626] font-medium text-white"
+                : "text-white/75 hover:bg-[#212121] hover:text-white"
+            }`}
+          >
+            <span>Saved Memories</span>
+            <span className="rounded-full bg-white/10 px-2 py-0.5 text-[11px] text-white/70">
+              {facts.length}
+            </span>
+          </button>
+        </nav>
+
+        <div className="border-t border-white/[0.08] p-3">
+          <div className="flex items-center gap-2.5 rounded-lg px-1 py-1.5">
+            <span className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-full bg-[#2F2F2F] text-xs font-semibold text-white">
+              {displayUser?.avatar ? (
+                <img
+                  src={displayUser.avatar}
+                  alt={displayUser?.name || "Avatar"}
+                  referrerPolicy="no-referrer"
+                  className="h-full w-full object-cover"
+                />
+              ) : (
+                getInitials(displayUser?.name)
+              )}
+            </span>
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-sm font-medium text-[#ECECEC]">
+                {displayUser?.name || "User"}
+              </p>
+              <p className="truncate text-xs text-white/45">
+                {displayUser?.email}
+              </p>
+            </div>
+          </div>
+        </div>
+      </aside>
+
+      {/* Main Content Area (matches Chat.jsx main panel) */}
+      <div className="flex min-w-0 flex-1 flex-col bg-[#0D0D0D]">
+        <header className="flex h-12 shrink-0 items-center justify-between border-b border-white/[0.06] px-4 sm:px-6">
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Back to chat"
+              className="rounded-lg px-2 py-1 text-xs text-white/70 transition-colors hover:bg-[#212121] hover:text-white md:hidden"
+            >
+              ← Back
+            </button>
+            <h2
+              id="profile-modal-title"
+              className="text-sm font-medium text-white/90"
+            >
+              {activeTab === "account"
+                ? "Account & Sessions"
+                : `Saved Memories (${facts.length})`}
+            </h2>
+          </div>
+
           <button
             type="button"
             onClick={onClose}
             aria-label="Close profile"
-            className="rounded-lg px-2 py-1 text-sm text-white/55 transition-colors hover:bg-white/10 hover:text-white"
+            className="rounded-lg border border-white/10 bg-[#171717] px-3 py-1.5 text-xs font-medium text-white/80 transition-colors hover:bg-[#212121] hover:text-white"
           >
-            ×
+            Done
           </button>
-        </div>
+        </header>
 
-        {/* Tabs */}
-        <div className="flex gap-1 border-b border-white/[0.08] px-5 pt-2">
+        {/* Mobile tabs */}
+        <div className="flex gap-1 border-b border-white/[0.08] px-4 pt-2 md:hidden">
           <button
             type="button"
             onClick={() => setActiveTab("account")}
@@ -218,213 +349,276 @@ export default function ProfileModal({
           </button>
         </div>
 
-        <div className="max-h-[65vh] space-y-5 overflow-y-auto p-5">
-          {error && (
-            <div className="rounded-xl border border-red-500/30 bg-red-500/10 px-3.5 py-2 text-xs text-red-300">
-              {error}
-            </div>
-          )}
-
-          {activeTab === "account" ? (
-            <>
-              {/* Account summary */}
-              <div className="flex items-center gap-3.5 rounded-xl border border-white/[0.08] bg-[#212121] p-4">
-                <span className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-full bg-[#2F2F2F] text-sm font-semibold text-white">
-                  {displayUser?.avatar ? (
-                    <img
-                      src={displayUser.avatar}
-                      alt={displayUser?.name || "Avatar"}
-                      referrerPolicy="no-referrer"
-                      className="h-full w-full object-cover"
-                    />
-                  ) : (
-                    getInitials(displayUser?.name)
-                  )}
-                </span>
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-2">
-                    <p className="truncate text-sm font-semibold text-white">
-                      {displayUser?.name || "User"}
-                    </p>
-                    <span className="rounded-full border border-white/15 bg-white/5 px-2 py-0.5 text-[11px] text-white/70">
-                      {displayUser?.authProvider === "google"
-                        ? "Google"
-                        : "Email & Password"}
-                    </span>
-                  </div>
-                  <p className="truncate text-xs text-white/55">
-                    {displayUser?.email}
-                  </p>
-                </div>
+        <div className="min-h-0 flex-1 overflow-y-auto">
+          <div className="mx-auto max-w-3xl space-y-6 px-4 py-6 sm:px-6 sm:py-8">
+            {error && (
+              <div className="rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-2.5 text-xs text-red-300">
+                {error}
               </div>
+            )}
 
-              {/* Sessions */}
-              <div>
-                <div className="mb-2.5 flex items-center justify-between">
-                  <h3 className="text-xs font-medium uppercase tracking-wider text-white/45">
-                    Active sessions ({sessions.length})
-                  </h3>
+            {activeTab === "account" ? (
+              <>
+                {/* Account summary */}
+                <div className="flex items-center gap-4 rounded-2xl border border-white/[0.08] bg-[#171717] p-5">
+                  <span className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-full bg-[#2F2F2F] text-base font-semibold text-white">
+                    {displayUser?.avatar ? (
+                      <img
+                        src={displayUser.avatar}
+                        alt={displayUser?.name || "Avatar"}
+                        referrerPolicy="no-referrer"
+                        className="h-full w-full object-cover"
+                      />
+                    ) : (
+                      getInitials(displayUser?.name)
+                    )}
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <p className="truncate text-base font-semibold text-white">
+                        {displayUser?.name || "User"}
+                      </p>
+                      <span className="rounded-full border border-white/15 bg-white/5 px-2.5 py-0.5 text-[11px] text-white/70">
+                        {displayUser?.authProvider === "google"
+                          ? "Google"
+                          : "Email & Password"}
+                      </span>
+                    </div>
+                    <p className="mt-0.5 truncate text-sm text-white/55">
+                      {displayUser?.email}
+                    </p>
+                  </div>
                 </div>
+
+                {/* Sessions */}
+                <div>
+                  <div className="mb-3 flex items-center justify-between">
+                    <h3 className="text-xs font-medium uppercase tracking-wider text-white/45">
+                      Active sessions ({sessions.length})
+                    </h3>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmAction("logoutAll")}
+                      disabled={loggingOutAll}
+                      className="rounded-lg border border-red-500/35 bg-red-500/10 px-3 py-1.5 text-xs font-medium text-red-300 transition-colors hover:bg-red-500/20 disabled:opacity-50"
+                    >
+                      {loggingOutAll
+                        ? "Signing out..."
+                        : "Log out of all devices"}
+                    </button>
+                  </div>
+
+                  {loading ? (
+                    <p className="py-6 text-center text-sm text-white/45">
+                      Loading sessions...
+                    </p>
+                  ) : sessions.length === 0 ? (
+                    <p className="py-4 text-sm text-white/45">
+                      No active sessions found.
+                    </p>
+                  ) : (
+                    <div className="space-y-2.5">
+                      {sessions.map((session) => (
+                        <div
+                          key={session.id}
+                          className="flex items-center justify-between gap-3 rounded-xl border border-white/[0.08] bg-[#171717] px-4 py-3"
+                        >
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-2">
+                              <p className="truncate text-sm font-medium text-white/90">
+                                {formatUserAgent(session.userAgent)}
+                              </p>
+                              {session.isCurrent && (
+                                <span className="rounded-full bg-white/15 px-2 py-0.5 text-[10px] font-medium text-white">
+                                  This device
+                                </span>
+                              )}
+                            </div>
+                            <p className="mt-0.5 truncate text-xs text-white/45">
+                              IP: {session.ipAddress || "unknown"} · Last active{" "}
+                              {formatDate(
+                                session.lastUsedAt || session.createdAt,
+                              )}
+                            </p>
+                          </div>
+
+                          {!session.isCurrent && (
+                            <button
+                              type="button"
+                              onClick={() => handleRevoke(session.id)}
+                              disabled={revokingId === session.id}
+                              className="shrink-0 rounded-lg border border-white/10 px-3 py-1.5 text-xs text-white/75 transition-colors hover:bg-white/10 hover:text-white disabled:opacity-40"
+                            >
+                              {revokingId === session.id
+                                ? "Revoking..."
+                                : "Revoke"}
+                            </button>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </>
+            ) : (
+              <div className="space-y-5">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <p className="text-sm leading-relaxed text-white/60">
+                    Cove remembers these discrete facts across your
+                    conversations. You can add or remove individual items
+                    anytime.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmAction("clearFacts")}
+                    disabled={!facts.length || clearingFacts}
+                    className="shrink-0 rounded-lg border border-red-500/35 bg-red-500/10 px-3 py-1.5 text-xs font-medium text-red-300 transition-colors hover:bg-red-500/20 disabled:opacity-40"
+                  >
+                    {clearingFacts ? "Clearing..." : "Clear all memories"}
+                  </button>
+                </div>
+
+                <form
+                  onSubmit={handleAddFact}
+                  className="flex flex-col gap-2 sm:flex-row"
+                >
+                  <input
+                    type="text"
+                    value={newFact}
+                    onChange={(e) => setNewFact(e.target.value)}
+                    maxLength={300}
+                    placeholder="Add a memory (e.g. Prefer TypeScript examples)"
+                    className="min-w-0 flex-1 rounded-xl border border-white/10 bg-[#171717] px-3.5 py-2.5 text-sm text-[#ECECEC] placeholder-white/35 outline-none focus:border-white/25"
+                  />
+                  <div className="flex gap-2">
+                    <div ref={categoryMenuRef} className="relative">
+                      <button
+                        type="button"
+                        aria-label="Memory category"
+                        aria-haspopup="listbox"
+                        aria-expanded={categoryOpen}
+                        onClick={() => setCategoryOpen((prev) => !prev)}
+                        className="flex h-full items-center justify-between gap-2.5 rounded-xl border border-white/10 bg-[#171717] py-2.5 pr-3 pl-3.5 text-xs font-medium text-white/90 transition-colors hover:border-white/20 hover:bg-[#1E1E1E] focus:border-white/25 focus:outline-none"
+                      >
+                        <span>
+                          {MEMORY_CATEGORIES.find((c) => c.value === newCategory)
+                            ?.label || "General"}
+                        </span>
+                        <IconChevron
+                          className={`h-3.5 w-3.5 text-white/60 transition-transform duration-150 ${
+                            categoryOpen ? "rotate-180" : ""
+                          }`}
+                        />
+                      </button>
+
+                      {categoryOpen && (
+                        <div
+                          role="listbox"
+                          aria-label="Memory category options"
+                          className="absolute right-0 bottom-full z-40 mb-1.5 w-36 overflow-hidden rounded-xl border border-white/10 bg-[#262626] p-1 shadow-2xl shadow-black/60 sm:top-full sm:bottom-auto sm:mt-1.5 sm:mb-0"
+                        >
+                          {MEMORY_CATEGORIES.map((cat) => {
+                            const selected = cat.value === newCategory;
+                            return (
+                              <button
+                                key={cat.value}
+                                type="button"
+                                role="option"
+                                aria-selected={selected}
+                                onClick={() => {
+                                  setNewCategory(cat.value);
+                                  setCategoryOpen(false);
+                                }}
+                                className={`flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs transition-colors ${
+                                  selected
+                                    ? "bg-white/15 font-medium text-white"
+                                    : "text-white/75 hover:bg-white/10 hover:text-white"
+                                }`}
+                              >
+                                <span>{cat.label}</span>
+                                {selected && (
+                                  <span className="h-1.5 w-1.5 rounded-full bg-white" />
+                                )}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                    <button
+                      type="submit"
+                      disabled={!newFact.trim() || savingFact}
+                      className="rounded-xl bg-white px-4 py-2.5 text-xs font-medium text-[#0D0D0D] transition-colors hover:bg-white/90 disabled:opacity-40"
+                    >
+                      {savingFact ? "Saving..." : "Save"}
+                    </button>
+                  </div>
+                </form>
 
                 {loading ? (
-                  <p className="py-4 text-center text-sm text-white/45">
-                    Loading sessions...
+                  <p className="py-6 text-center text-sm text-white/45">
+                    Loading memories...
                   </p>
-                ) : sessions.length === 0 ? (
-                  <p className="py-3 text-sm text-white/45">
-                    No active sessions found.
-                  </p>
+                ) : facts.length === 0 ? (
+                  <div className="rounded-2xl border border-dashed border-white/10 px-4 py-8 text-center text-sm text-white/45">
+                    No memories saved yet. Share preferences or details in chat
+                    or add one above.
+                  </div>
                 ) : (
-                  <div className="space-y-2">
-                    {sessions.map((session) => (
+                  <div className="space-y-2.5">
+                    {facts.map((fact) => (
                       <div
-                        key={session.id}
-                        className="flex items-center justify-between gap-3 rounded-xl border border-white/[0.08] bg-[#212121] px-3.5 py-2.5"
+                        key={fact.id}
+                        className="flex items-start justify-between gap-3 rounded-xl border border-white/[0.08] bg-[#171717] px-4 py-3"
                       >
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-2">
-                            <p className="truncate text-sm font-medium text-white/90">
-                              {formatUserAgent(session.userAgent)}
-                            </p>
-                            {session.isCurrent && (
-                              <span className="rounded-full bg-white/15 px-2 py-0.5 text-[10px] font-medium text-white">
-                                This device
-                              </span>
-                            )}
-                          </div>
-                          <p className="truncate text-xs text-white/45">
-                            IP: {session.ipAddress || "unknown"} · Last active{" "}
-                            {formatDate(session.lastUsedAt || session.createdAt)}
+                        <div className="min-w-0 flex-1">
+                          <span className="mb-1 inline-block rounded-full border border-white/10 bg-white/5 px-2.5 py-0.5 text-[11px] capitalize text-white/60">
+                            {fact.category || "general"}
+                          </span>
+                          <p className="text-sm leading-relaxed text-white/90">
+                            {fact.content}
                           </p>
                         </div>
-
-                        {!session.isCurrent && (
-                          <button
-                            type="button"
-                            onClick={() => handleRevoke(session.id)}
-                            disabled={revokingId === session.id}
-                            className="shrink-0 rounded-lg border border-white/10 px-2.5 py-1 text-xs text-white/75 transition-colors hover:bg-white/10 hover:text-white disabled:opacity-40"
-                          >
-                            {revokingId === session.id
-                              ? "Revoking..."
-                              : "Revoke"}
-                          </button>
-                        )}
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteFact(fact.id)}
+                          disabled={deletingFactId === fact.id}
+                          aria-label="Delete memory"
+                          className="shrink-0 rounded-lg px-2 py-1 text-sm text-white/45 transition-colors hover:bg-red-500/15 hover:text-red-300 disabled:opacity-40"
+                        >
+                          {deletingFactId === fact.id ? "..." : "×"}
+                        </button>
                       </div>
                     ))}
                   </div>
                 )}
               </div>
-            </>
-          ) : (
-            <div className="space-y-4">
-              <p className="text-xs leading-relaxed text-white/55">
-                Cove remembers these discrete facts across your conversations.
-                You can add or remove individual items anytime.
-              </p>
-
-              <form onSubmit={handleAddFact} className="flex flex-col gap-2 sm:flex-row">
-                <input
-                  type="text"
-                  value={newFact}
-                  onChange={(e) => setNewFact(e.target.value)}
-                  maxLength={300}
-                  placeholder="Add a memory (e.g. Prefer TypeScript examples)"
-                  className="min-w-0 flex-1 rounded-xl border border-white/10 bg-[#212121] px-3 py-2 text-xs text-[#ECECEC] placeholder-white/35 outline-none focus:border-white/25"
-                />
-                <div className="flex gap-2">
-                  <select
-                    value={newCategory}
-                    onChange={(e) => setNewCategory(e.target.value)}
-                    aria-label="Memory category"
-                    className="rounded-xl border border-white/10 bg-[#212121] px-2.5 py-2 text-xs text-white/85 outline-none"
-                  >
-                    <option value="general">General</option>
-                    <option value="identity">Identity</option>
-                    <option value="preference">Preference</option>
-                    <option value="goal">Goal</option>
-                    <option value="context">Context</option>
-                  </select>
-                  <button
-                    type="submit"
-                    disabled={!newFact.trim() || savingFact}
-                    className="rounded-xl bg-white px-3 py-2 text-xs font-medium text-[#0D0D0D] transition-colors hover:bg-white/90 disabled:opacity-40"
-                  >
-                    {savingFact ? "Saving..." : "Save"}
-                  </button>
-                </div>
-              </form>
-
-              {loading ? (
-                <p className="py-4 text-center text-sm text-white/45">
-                  Loading memories...
-                </p>
-              ) : facts.length === 0 ? (
-                <div className="rounded-xl border border-dashed border-white/10 px-4 py-6 text-center text-xs text-white/45">
-                  No memories saved yet. Share preferences or details in chat or add one above.
-                </div>
-              ) : (
-                <div className="space-y-2">
-                  {facts.map((fact) => (
-                    <div
-                      key={fact.id}
-                      className="flex items-start justify-between gap-3 rounded-xl border border-white/[0.08] bg-[#212121] px-3.5 py-2.5"
-                    >
-                      <div className="min-w-0 flex-1">
-                        <span className="mb-1 inline-block rounded-full border border-white/10 bg-white/5 px-2 py-0.5 text-[10px] capitalize text-white/60">
-                          {fact.category || "general"}
-                        </span>
-                        <p className="text-xs leading-relaxed text-white/90">
-                          {fact.content}
-                        </p>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteFact(fact.id)}
-                        disabled={deletingFactId === fact.id}
-                        aria-label="Delete memory"
-                        className="shrink-0 rounded-lg px-2 py-1 text-xs text-white/45 transition-colors hover:bg-red-500/15 hover:text-red-300 disabled:opacity-40"
-                      >
-                        {deletingFactId === fact.id ? "..." : "×"}
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
-        </div>
-
-        <div className="flex items-center justify-between border-t border-white/[0.08] px-5 py-3.5">
-          {activeTab === "account" ? (
-            <button
-              type="button"
-              onClick={handleLogoutAllClick}
-              disabled={loggingOutAll}
-              className="rounded-lg border border-red-500/35 bg-red-500/10 px-3.5 py-2 text-xs font-medium text-red-300 transition-colors hover:bg-red-500/20 disabled:opacity-50"
-            >
-              {loggingOutAll ? "Signing out..." : "Log out of all devices"}
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={handleClearFacts}
-              disabled={!facts.length || clearingFacts}
-              className="rounded-lg border border-red-500/35 bg-red-500/10 px-3.5 py-2 text-xs font-medium text-red-300 transition-colors hover:bg-red-500/20 disabled:opacity-40"
-            >
-              {clearingFacts ? "Clearing..." : "Clear all memories"}
-            </button>
-          )}
-
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded-lg bg-white/10 px-3.5 py-2 text-xs font-medium text-white transition-colors hover:bg-white/15"
-          >
-            Close
-          </button>
+            )}
+          </div>
         </div>
       </div>
+
+      <ConfirmDialog
+        isOpen={confirmAction === "logoutAll"}
+        title="Log out of all devices?"
+        description="This will sign out every active session, including this device. You will need to sign in again."
+        confirmLabel="Log out all"
+        confirmingLabel="Signing out..."
+        isBusy={loggingOutAll}
+        onCancel={() => setConfirmAction(null)}
+        onConfirm={handleLogoutAllClick}
+      />
+
+      <ConfirmDialog
+        isOpen={confirmAction === "clearFacts"}
+        title="Clear all saved memories?"
+        description={`This will permanently delete all ${facts.length} saved ${facts.length === 1 ? "memory" : "memories"} from your account.`}
+        confirmLabel="Clear all"
+        confirmingLabel="Clearing..."
+        isBusy={clearingFacts}
+        onCancel={() => setConfirmAction(null)}
+        onConfirm={handleClearFacts}
+      />
     </div>
   );
 }
