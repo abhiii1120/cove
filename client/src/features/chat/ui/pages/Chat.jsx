@@ -278,9 +278,17 @@ const Chat = () => {
                     <MessageContent message={message} />
                   ) : (
                     sendStatus === "loading" && (
-                      <p className="text-[15px] text-[#8E8E9E]">
-                        Thinking...
-                      </p>
+                      <div
+                        role="status"
+                        aria-live="polite"
+                        className="flex items-center gap-2.5 py-1 text-sm text-white/45"
+                      >
+                        <span
+                          className="h-2 w-2 animate-pulse rounded-full bg-[#5EEAD4]/80"
+                          aria-hidden="true"
+                        />
+                        <span>Thinking…</span>
+                      </div>
                     )
                   )}
                 </div>
@@ -343,11 +351,16 @@ const Chat = () => {
             <button
               type="submit"
               disabled={!message.trim() || sendStatus === "loading"}
+              aria-label={sendStatus === "loading" ? "Generating response" : "Send message"}
               className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full
           bg-[#5EEAD4] text-[#12141A] transition-opacity
           disabled:cursor-not-allowed disabled:opacity-30"
             >
-              <IconSend className="h-4 w-4" />
+              {sendStatus === "loading" ? (
+                <span className="h-4 w-4 animate-spin rounded-full border-2 border-[#12141A]/30 border-t-[#12141A]" />
+              ) : (
+                <IconSend className="h-4 w-4" />
+              )}
             </button>
           </form>
 
