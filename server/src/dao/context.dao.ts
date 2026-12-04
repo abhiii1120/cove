@@ -156,7 +156,7 @@ class ContextDao {
     const updated = await contextModel.findOneAndUpdate(
       { user: params.userId, "facts._id": params.factId },
       { $pull: { facts: { _id: params.factId } } },
-      { new: true },
+      { returnDocument: "after" },
     );
 
     return Boolean(updated);

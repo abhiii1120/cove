@@ -53,7 +53,6 @@ export const getConversation = async (req: Request, res: Response) => {
   if (!user) {
     throw new unauthorizedError("Unauthorized error");
   }
-  console.log(req.params.conversationId, user.userId);
 
   const conversation = await conversationDao.findConversationByIdAndUser(
     String(req.params.conversationId),

@@ -30,7 +30,7 @@ class ConversationDao {
     return conversationModel.findByIdAndUpdate(
       conversationId,
       { $set: { title } },
-      { new: true },
+      { returnDocument: "after" },
     );
   }
 
@@ -43,7 +43,7 @@ class ConversationDao {
       .findOneAndUpdate(
         { _id: conversationId, user: userId },
         { $set: { title } },
-        { new: true },
+        { returnDocument: "after" },
       )
       .lean();
   }

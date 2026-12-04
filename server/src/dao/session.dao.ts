@@ -29,7 +29,7 @@ class SessionDao {
     return SessionModel.findByIdAndUpdate(
       sessionId,
       {isRevoked:true},
-      {new:true}
+      { returnDocument: "after" }
     )
   }
 
@@ -54,7 +54,7 @@ class SessionDao {
     return SessionModel.findOneAndUpdate(
       { _id: sessionId, userId, isRevoked: false },
       { isRevoked: true },
-      { new: true },
+      { returnDocument: "after" },
     );
   }
 }

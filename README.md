@@ -49,17 +49,21 @@ An intelligent, full-stack conversational AI platform built with **React 19**, *
 - **LangSmith Tracing**: Integrated with LangSmith for observability, debugging, and tracing agent execution graphs.
 
 ### 💬 Rich Chat Experience
-- **Server-Sent Events (SSE) Streaming**: Low-latency typing stream with real-time markdown parsing.
-- **Markdown & Code Rendering**: Full formatting support via `react-markdown` and `remark-gfm` (code blocks, tables, blockquotes, lists).
+- **Server-Sent Events (SSE) Streaming**: Low-latency typing stream with real-time markdown parsing, syntax highlighting (`rehype-highlight`), and mid-stream Stop/Regenerate controls.
+- **Document RAG (PDF & Text)**: Upload PDF, TXT, Markdown, CSV, JSON, or code files (`POST /api/v1/chat/documents`)—chunked, embedded with `gemini-embedding-001`, stored in MongoDB, and cited inline in responses.
+- **Multimodal & Web Search Controls**: Attach up to 3 images per message (`PNG`, `JPEG`, `WEBP`, `GIF`) and toggle dedicated Web Search mode via the `+` menu.
+- **Markdown & Code Rendering**: Full formatting support via `react-markdown`, `remark-gfm`, and `rehype-highlight`.
 - **Keyboard Shortcuts**: Press `Enter` to send, and `Shift + Enter` to insert a newline.
-- **Sidebar & History**: Create new chats, browse conversation history, and switch between active sessions smoothly.
-- **Profile Page**: Dedicated user profile portal displaying user details, account ID, verified status, and live profile data refresh.
+- **Sidebar & History**: Search, rename, delete (with confirmation dialog), and switch between conversations smoothly.
+- **Profile, Sessions & Saved Memories**: Manage active device sessions (revoke individual sessions or sign out everywhere) and view/add/delete saved long-term memory facts.
 
-### 🔒 Enterprise-Grade Authentication
+### 🔒 Enterprise-Grade Authentication & Security
+- **Google OAuth 2.0 + Email/Password**: Sign in with Google (`GET /api/v1/auth/google`) with CSRF `state` validation or standard email/password credentials.
 - **Dual-Token Architecture**:
   - Short-lived Access Token (`15m`) stored safely in memory.
   - Long-lived Refresh Token (`7d`) stored in an `httpOnly`, `SameSite=lax` secure cookie.
-- **Token Rotation & Revocation**: Every token refresh generates a new session and revokes the old one, preventing replay attacks.
+- **Token Rotation & Session Revocation**: Every token refresh rotates the session and revokes the old one; users can inspect active sessions and revoke individual devices or all sessions.
+- **Security Hardening**: `helmet` CSP & security headers, route-specific `express-rate-limit` policies, and `/health` + `/api/v1/health` readiness probes.
 - **Transparent Refresh Queue**: Client-side Axios interceptor queues simultaneous failed requests and refreshes tokens without duplicate network calls.
 
 ---
@@ -188,23 +192,36 @@ chatgpt/
 
 All routes are prefixed with `/api/v1`.
 
-### Authentication Endpoints (`/api/v1/auth`)
+### Authentication & Account Endpoints (`/api/v1/auth`)
 
 | Method | Endpoint | Protection | Description |
 | :--- | :--- | :--- | :--- |
-| `POST` | `/auth/register` | Public | Register a new user (`name`, `email`, `password`) |
-| `POST` | `/auth/login` | Public | Authenticate user, set refresh cookie, return access token |
+| `POST` | `/auth/register` | Public (Rate Limited) | Register a new user (`name`, `email`, `password`) |
+| `POST` | `/auth/login` | Public (Rate Limited) | Authenticate user, set refresh cookie, return access token |
+| `GET` | `/auth/google` | Public (Rate Limited) | Start Google OAuth 2.0 flow with CSRF `state` cookie |
+| `GET` | `/auth/google/callback` | Public | Exchange OAuth code, link/create user, issue refresh cookie |
 | `POST` | `/auth/refresh` | Cookie / Body | Exchange refresh token for fresh access and refresh tokens |
 | `POST` | `/auth/logout` | Public | Revoke active session and clear refresh cookie |
-| `GET` | `/auth/profile` | Bearer Token | Fetch authenticated user's profile details (`id`, `name`, `email`) |
+| `GET` | `/auth/profile` | Bearer Token | Fetch authenticated user's profile and active sessions |
+| `DELETE` | `/auth/sessions/:sessionId` | Bearer Token | Revoke a specific active session |
+| `POST` | `/auth/logout-all` | Bearer Token | Revoke all active sessions for the current user |
+| `GET` | `/auth/memory` | Bearer Token | List saved long-term memory facts |
+| `POST` | `/auth/memory` | Bearer Token | Add a long-term memory fact (`content`, `category`) |
+| `DELETE` | `/auth/memory/:factId` | Bearer Token | Remove a specific memory fact |
+| `DELETE` | `/auth/memory` | Bearer Token | Clear all saved memory facts |
 
-### Chat Endpoints (`/api/v1/chat`)
+### Chat, RAG & Health Endpoints (`/api/v1`)
 
 | Method | Endpoint | Protection | Description |
 | :--- | :--- | :--- | :--- |
+| `GET` | `/health` & `/api/v1/health` | Public | Server & MongoDB readiness health check |
 | `GET` | `/chat/conversations` | Bearer Token | List all conversations for the authenticated user |
-| `GET` | `/chat/conversations/:conversationId` | Bearer Token | Retrieve all messages within a specific conversation |
-| `POST` | `/chat/conversation` | Bearer Token | Send prompt and receive Server-Sent Events (SSE) AI stream |
+| `GET` | `/chat/conversations/:conversationId` | Bearer Token | Retrieve conversation messages and attached documents |
+| `PATCH` | `/chat/conversations/:conversationId` | Bearer Token | Rename a conversation title |
+| `DELETE` | `/chat/conversations/:conversationId` | Bearer Token | Delete a conversation and cascade its messages, documents, and chunks |
+| `POST` | `/chat/conversation` | Bearer Token (Rate Limited) | Send prompt/images/webSearch/regenerate and stream SSE AI response |
+| `POST` | `/chat/documents` | Bearer Token (Rate Limited) | Upload & index PDF/text document chunks for RAG |
+| `DELETE` | `/chat/documents/:documentId` | Bearer Token | Delete an indexed document and its chunks |
 
 ---
 
@@ -227,6 +244,12 @@ ACCESS_TOKEN_TTL=15m
 REFRESH_TOKEN_TTL=7d
 REFRESH_COOKIE_NAME=refreshToken
 COOKIE_SECURE=false
+
+# Google OAuth (optional)
+GOOGLE_CLIENT_ID=your_google_client_id
+GOOGLE_CLIENT_SECRET=your_google_client_secret
+GOOGLE_CALLBACK_URL=http://localhost:5000/api/v1/auth/google/callback
+CLIENT_URL=http://localhost:5173
 
 # AI Services & Tooling
 GEMINI_API_KEY=your_gemini_api_key
