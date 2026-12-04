@@ -3,6 +3,8 @@ type UserModel = {
     name:string,
     email:string,
     password:string,
+    avatar?:string | null,
+    authProvider?:"local" | "google",
 }
 
 export type RegisterUserRequest = Pick<UserModel , "name" | "email" | "password">

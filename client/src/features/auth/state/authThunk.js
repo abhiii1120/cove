@@ -1,7 +1,6 @@
 import { createAsyncThunk } from "@reduxjs/toolkit";
 import { authService } from "../service/authService";
 import { setAccessToken } from "../../../shared/service/httpClient";
-import { useDispatch } from "react-redux";
 import { parseError } from "@/shared/utils/utils";
 
 export const register = createAsyncThunk('auth/register', async (payload, {rejectWithValue}) => {

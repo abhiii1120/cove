@@ -5,6 +5,7 @@ import unauthorizedError from "../utils/errors/unauthorized.js";
 import { conversationDao } from "../dao/conversation.dao.js";
 import { messageDao } from "../dao/message.dao.js";
 import notFound from "../utils/errors/notFound.js";
+import { toFriendlyAiError } from "../utils/errors/formatError.js";
 import { AIMessage, AIMessageChunk, ToolMessage, type HumanMessage } from "langchain";
 
 /**
@@ -127,44 +128,49 @@ export const chatController = async (
 
   let aiMessage: string = "";
 
-  for await (const [mode, data] of stream) {
-    console.log(mode,data)
-    if (mode === "messages") {
-      const [token, metadata] = data;
+  try {
+    for await (const [mode, data] of stream) {
+      if (mode === "messages") {
+        const [token] = data;
 
-      if (token.getType() === "ai") {
-        res.write(`data: ${JSON.stringify(token.text)}\n\n`);
-        aiMessage += token.text;
-      }
-    } else if (mode === "values") {
-      console.log("received values:", data);
+        if (token.getType() === "ai") {
+          res.write(`data: ${JSON.stringify(token.text)}\n\n`);
+          aiMessage += token.text;
+        }
+      } else if (mode === "values") {
+        const currentStateMessages : (HumanMessage | AIMessage | ToolMessage)[] = data.messages;
 
-      const currentStateMessages : (HumanMessage | AIMessage | ToolMessage)[] = data.messages;
+        const newMessage = currentStateMessages.at(-1);
 
-      const newMessage = currentStateMessages.at(-1);
-
-      if(newMessage instanceof AIMessageChunk){
-        await messageDao.createMessage({
-          content:newMessage.text || "no content",
-          author:'ai',
-          conversation:conversationId,
-          toolCalls: newMessage.tool_calls ? newMessage.tool_calls.map((call) => {
-            return {
-              arguments:call.args,
-              id:call.id ?? "",
-              name:call.name
-            }
-          }) : []
-        })
-      } else if (newMessage instanceof ToolMessage){
-        await messageDao.createMessage({
-          content:newMessage.text,
-          author:'tool',
-          conversation:conversationId,
-          toolCallId:newMessage.tool_call_id
-        })
+        if(newMessage instanceof AIMessageChunk){
+          await messageDao.createMessage({
+            content:newMessage.text || "no content",
+            author:'ai',
+            conversation:conversationId,
+            toolCalls: newMessage.tool_calls ? newMessage.tool_calls.map((call) => {
+              return {
+                arguments:call.args,
+                id:call.id ?? "",
+                name:call.name
+              }
+            }) : []
+          })
+        } else if (newMessage instanceof ToolMessage){
+          await messageDao.createMessage({
+            content:newMessage.text,
+            author:'tool',
+            conversation:conversationId,
+            toolCallId:newMessage.tool_call_id
+          })
+        }
       }
     }
+  } catch (error) {
+    console.error("Error while streaming AI response:", error);
+    const friendlyError = toFriendlyAiError(error);
+    res.write(
+      `event: error\ndata: ${JSON.stringify({ message: friendlyError.message })}\n\n`,
+    );
   }
 
   res.end();

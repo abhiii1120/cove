@@ -1,4 +1,5 @@
-import React from "react";
+import { useEffect, useState } from "react";
+import { useSearchParams } from "react-router";
 
 function BrandMark({ withLabel = false, className = "" }) {
   return (
@@ -31,16 +32,18 @@ function GoogleIcon(props) {
   );
 }
 
-function GoogleButton({ onClick }) {
+function GoogleButton({ onClick, isLoading = false }) {
   return (
     <button
       type="button"
       onClick={onClick}
+      disabled={isLoading}
       className="flex w-full items-center justify-center gap-2.5 rounded-lg border border-line
-        bg-surface px-4 py-2.5 text-[15px] font-medium text-ink transition-colors hover:bg-line/20"
+        bg-surface px-4 py-2.5 text-[15px] font-medium text-ink transition-colors hover:bg-line/20
+        disabled:cursor-not-allowed disabled:opacity-60"
     >
       <GoogleIcon className="h-4.5 w-4.5" />
-      Continue with Google
+      {isLoading ? "Redirecting to Google..." : "Continue with Google"}
     </button>
   );
 }
@@ -99,7 +102,27 @@ function ChatPreviewMockup() {
  * Right: the form, a Google sign-in option, and a short blurb
  * about the product. Same prop API as before.
  * ------------------------------------------------------------- */
-export default function AuthLayout({ heading, subheading, children, footer }) {
+export default function AuthLayout({ heading, subheading, error, children, footer }) {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [oauthError, setOauthError] = useState(() => searchParams.get("error"));
+  const [googleRedirecting, setGoogleRedirecting] = useState(false);
+
+  useEffect(() => {
+    if (searchParams.has("error")) {
+      const nextParams = new URLSearchParams(searchParams);
+      nextParams.delete("error");
+      setSearchParams(nextParams, { replace: true });
+    }
+  }, [searchParams, setSearchParams]);
+
+  const displayError = error || oauthError;
+
+  const handleGoogleLogin = () => {
+    setOauthError(null);
+    setGoogleRedirecting(true);
+    window.location.assign("/api/v1/auth/google");
+  };
+
   return (
     <div className="grid min-h-screen w-full bg-surface lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
       {/* Left: editorial panel */}
@@ -173,11 +196,20 @@ export default function AuthLayout({ heading, subheading, children, footer }) {
             <p className="mt-2 text-[15px] text-ink-muted">{subheading}</p>
           )}
 
+          {displayError && (
+            <div
+              role="alert"
+              className="mt-6 rounded-lg border border-danger-line bg-danger-soft px-3.5 py-2.5 text-sm text-danger"
+            >
+              {displayError}
+            </div>
+          )}
+
           <div className="mt-8">{children}</div>
 
           <OrDivider />
 
-          <GoogleButton onClick={() => { window.location.href = "/api/v1/auth/google"; }} />
+          <GoogleButton onClick={handleGoogleLogin} isLoading={googleRedirecting} />
 
           {footer && (
             <p className="mt-6 text-center text-sm text-ink-muted">{footer}</p>

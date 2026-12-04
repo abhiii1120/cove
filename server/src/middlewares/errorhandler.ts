@@ -1,16 +1,23 @@
-import type { NextFunction, Request, Response } from 'express';
-import { StatusCodes } from 'http-status-codes';
+import type { NextFunction, Request, Response } from "express";
+import { formatError } from "../utils/errors/formatError.js";
 
-interface AppError extends Error {
-  statusCode?: number;
-}
+const ErrorHandler = (
+  error: unknown,
+  _req: Request,
+  res: Response,
+  _next: NextFunction,
+) => {
+  if (res.headersSent) {
+    res.end();
+    return;
+  }
 
-let ErrorHandler = (error:AppError,_req:Request,res:Response,_next:NextFunction) => {
-    
-    return res.status(error.statusCode ?? StatusCodes.INTERNAL_SERVER_ERROR).json({
-        message:error.message ?? "Internal server error",
-        success:false
-    })
-}
+  const { statusCode, message } = formatError(error);
+
+  return res.status(statusCode).json({
+    message,
+    success: false,
+  });
+};
 
 export default ErrorHandler;

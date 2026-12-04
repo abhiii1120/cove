@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useSelector } from "react-redux";
 import IconPlus from "@/shared/ui/icons/IconPlus";
 import IconUser from "@/shared/ui/icons/IconUser";
@@ -29,20 +29,13 @@ function BrandMark() {
   );
 }
 
-const initialChats = [
-  { id: 1, title: "Fixing auth refresh flow", time: "2m" },
-  { id: 2, title: "Sliding window question", time: "1h" },
-  { id: 3, title: "Socket.IO room setup", time: "Yesterday" },
-  { id: 4, title: "Component structure ideas", time: "2d" },
-];
-
 const Chat = () => {
   const { user } = useSelector((state) => state.auth);
   const {
     handleLogout,
     activeSession,
-    activeSessionId,
     activeSessionStatus,
+    clearError,
     createSession,
     error,
     listStatus,
@@ -73,15 +66,15 @@ const Chat = () => {
     }
   };
 
-  const sortedSessions = useMemo(() =>
-    [...sessions].sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt)),
+  const sortedSessions = useMemo(
+    () =>
+      [...sessions].sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt)),
+    [sessions],
   );
 
-  const [chats, setChats] = useState(initialChats);
-  const [activeChatId, setActiveChatId] = useState(initialChats[0].id);
-  const [draft, setDraft] = useState("");
   const [menuOpen, setMenuOpen] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [failedAvatarUrl, setFailedAvatarUrl] = useState(null);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -187,10 +180,20 @@ const Chat = () => {
               hover:bg-white/5"
           >
             <span
-              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full
+              className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-full
               bg-[#5EEAD4]/15 text-xs font-semibold text-[#5EEAD4]"
             >
-              {getInitials(user?.name)}
+              {user?.avatar && failedAvatarUrl !== user.avatar ? (
+                <img
+                  src={user.avatar}
+                  alt={user?.name || "User avatar"}
+                  referrerPolicy="no-referrer"
+                  onError={() => setFailedAvatarUrl(user.avatar)}
+                  className="h-full w-full object-cover"
+                />
+              ) : (
+                getInitials(user?.name)
+              )}
             </span>
             <span className="min-w-0 flex-1 text-left">
               <span className="block truncate text-sm font-medium">
@@ -289,12 +292,28 @@ const Chat = () => {
             </div>
           )}
 
-          {error && (
-            <div className="mx-auto max-w-3xl px-4 pb-4">
-              <p className="text-sm text-red-400">{error}</p>
-            </div>
-          )}
         </div>
+
+        {/* Error banner */}
+        {error && (
+          <div className="px-4 pt-3">
+            <div
+              role="alert"
+              className="mx-auto flex max-w-3xl items-center justify-between gap-3 rounded-xl
+                border border-red-500/30 bg-red-500/10 px-3.5 py-2.5 text-sm text-red-300"
+            >
+              <span>{error}</span>
+              <button
+                type="button"
+                onClick={clearError}
+                aria-label="Dismiss error"
+                className="shrink-0 rounded px-1.5 py-0.5 text-xs text-red-300/80 transition-colors hover:bg-red-500/20 hover:text-red-200"
+              >
+                Dismiss
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* Composer */}
         <div className="border-t border-white/5 px-4 py-4">

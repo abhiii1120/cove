@@ -1,5 +1,4 @@
 import { createBrowserRouter, RouterProvider } from "react-router";
-import App from "./App";
 import LoginForm from "../features/auth/ui/pages/LoginPage";
 import RegisterForm from "../features/auth/ui/pages/RegisterPage";
 import PublicLayout from "./layouts/PublicLayout";

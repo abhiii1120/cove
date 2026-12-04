@@ -1,4 +1,51 @@
-import { getAccessToken, httpClient } from "@/shared/service/httpClient";
+import {
+  getAccessToken,
+  httpClient,
+  setAccessToken,
+} from "@/shared/service/httpClient";
+
+async function postConversationStream(body, signal) {
+  const sendRequest = (token) =>
+    fetch("/api/v1/chat/conversation", {
+      method: "POST",
+      credentials: "include",
+      headers: {
+        "Content-Type": "application/json",
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+      body: JSON.stringify(body),
+      signal,
+    });
+
+  let res;
+  try {
+    res = await sendRequest(getAccessToken());
+  } catch (err) {
+    if (err?.name === "AbortError") throw err;
+    throw new Error(
+      "Unable to reach the server. Please check your connection and try again.",
+      { cause: err },
+    );
+  }
+
+  if (res.status === 401) {
+    try {
+      const { data } = await httpClient.post(
+        "/auth/refresh",
+        {},
+        { skipAuthRefresh: true },
+      );
+      if (data?.accessToken) {
+        setAccessToken(data.accessToken);
+        res = await sendRequest(data.accessToken);
+      }
+    } catch {
+      setAccessToken(null);
+    }
+  }
+
+  return res;
+}
 
 export const chatService = {
   listConversations() {
@@ -12,28 +59,24 @@ export const chatService = {
     conversationId,
     { onStart, onChunk, signal } = {},
   ) {
-    const token = getAccessToken();
-    const res = await fetch("/api/v1/chat/conversation", {
-      method: "POST",
-      credentials: "include",
-      headers: {
-        "Content-Type": "application/json",
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      },
-      body: JSON.stringify({
+    const res = await postConversationStream(
+      {
         message,
         ...(conversationId ? { conversationId } : {}),
-      }),
+      },
       signal,
-    });
+    );
 
     if (!res.ok || !res.body) {
-      let errorMessage = "Unable to send message";
+      let errorMessage =
+        res.status === 401
+          ? "Your session has expired. Please sign in again."
+          : "Unable to send message. Please try again.";
       try {
         const data = await res.json();
         errorMessage = data?.message || errorMessage;
-      } catch (error) {
-        errorMessage = res.statusText || errorMessage;
+      } catch {
+        if (res.statusText) errorMessage = res.statusText;
       }
       throw new Error(errorMessage);
     }
@@ -54,22 +97,42 @@ export const chatService = {
       if (done) break;
 
       buffer += decoder.decode(value, { stream: true });
-      const events = buffer.split("\n\n");
+      const events = buffer.split(/\r?\n\r?\n/);
       buffer = events.pop() || "";
 
       for (const event of events) {
-        const line = event.trim();
+        const lines = event.split(/\r?\n/);
+        let eventType = "message";
+        const dataLines = [];
 
-        if (!line.startsWith("data:")) continue;
+        for (const rawLine of lines) {
+          const line = rawLine.trim();
+          if (line.startsWith("event:")) {
+            eventType = line.slice(6).trim();
+          } else if (line.startsWith("data:")) {
+            dataLines.push(line.slice(5).trimStart());
+          }
+        }
 
-        const rawData = line.slice(5);
+        if (!dataLines.length) continue;
+        const rawData = dataLines.join("\n");
 
-        if (!rawData || rawData === "[DONE]") {
+        if (eventType === "error") {
+          let errMsg = "Failed while generating the AI response.";
+          try {
+            const parsed = JSON.parse(rawData);
+            if (parsed?.message) errMsg = parsed.message;
+          } catch {
+            if (rawData) errMsg = rawData;
+          }
+          throw new Error(errMsg);
+        }
+
+        if (rawData === "[DONE]") {
           continue;
         }
 
         let text;
-
         try {
           text = JSON.parse(rawData);
         } catch {

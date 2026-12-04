@@ -23,6 +23,10 @@ export const env: AppEnv = {
   cookieSecure: process.env.COOKIE_SECURE
     ? process.env.COOKIE_SECURE === "true"
     : process.env.NODE_ENV === "production",
+  googleClientId: process.env.GOOGLE_CLIENT_ID ?? "",
+  googleClientSecret: process.env.GOOGLE_CLIENT_SECRET ?? "",
+  googleCallbackUrl: process.env.GOOGLE_CALLBACK_URL ?? "",
+  clientUrl: process.env.CLIENT_URL ?? "",
 };
 
 export const isProduction = env.nodeEnv === "production";

@@ -9,8 +9,23 @@ export function getInitials(name) {
 }
 
 
-export function parseError(error){
-    return error?.response?.data?.message || "something went wrong"
+export function parseError(error) {
+  const apiMessage = error?.response?.data?.message;
+  if (apiMessage) return apiMessage;
+
+  if (error?.code === "ECONNABORTED") {
+    return "The request timed out. Please try again.";
+  }
+
+  const rawMessage = typeof error?.message === "string" ? error.message.trim() : "";
+  if (rawMessage) {
+    if (/^(failed to fetch|network error|load failed)$/i.test(rawMessage)) {
+      return "Unable to reach the server. Please check your connection and try again.";
+    }
+    return rawMessage;
+  }
+
+  return "Something went wrong. Please try again.";
 }
 
 // utils/generateId.js

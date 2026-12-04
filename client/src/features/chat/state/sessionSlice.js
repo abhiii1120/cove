@@ -78,6 +78,9 @@ const sessionSlice = createSlice({
     clearSessions() {
       return { ...initialState };
     },
+    clearChatError(state) {
+      state.error = null;
+    },
     streamFinished(state, action) {
       const { aiMessageId } = action.payload;
 
@@ -144,6 +147,16 @@ const sessionSlice = createSlice({
       .addCase(sendChatMessage.rejected, (state, action) => {
         state.sendStatus = "failed";
         state.error = action.payload || action.error.message;
+        const session = state.sessions.find(
+          (item) => item.id === state.activeSessionId,
+        );
+        if (session?.messages) {
+          session.messages = session.messages
+            .map((msg) =>
+              msg.isStreaming ? { ...msg, isStreaming: false } : msg,
+            )
+            .filter((msg) => !(msg.author === "ai" && msg.content === ""));
+        }
       });
   },
 });
@@ -155,6 +168,7 @@ export const {
   streamStarted,
   streamChunkAppended,
   clearSessions,
+  clearChatError,
   streamFinished,
 } = sessionSlice.actions;
 

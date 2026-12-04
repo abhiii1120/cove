@@ -13,15 +13,21 @@ import {
   signRefreshToken,
   verifyRefreshToken,
 } from "../utils/jwt.js";
-import { env, isProduction } from "../config/env.js";
+import { env } from "../config/env.js";
 import type {
   AuthSuccessResponse,
   RefreshTokenResponse,
 } from "../types/auth.js";
 import notFound from "../utils/errors/notFound.js";
 import unauthorizedError from "../utils/errors/unauthorized.js";
+import { randomBytes, timingSafeEqual } from "crypto";
 import { sessionDao } from "../dao/session.dao.js";
-import { cookie } from "express-validator";
+import {
+  buildGoogleAuthUrl,
+  exchangeGoogleCode,
+  fetchGoogleUserProfile,
+  isGoogleOAuthConfigured,
+} from "../services/googleAuth.service.js";
 
 async function createSessionAndTokens(params: {
   userId: string;
@@ -50,6 +56,9 @@ async function createSessionAndTokens(params: {
   return { accessToken, refreshToken, sessionId };
 }
 
+const GOOGLE_STATE_COOKIE = "google_oauth_state";
+const GOOGLE_STATE_TTL_MS = 10 * 60 * 1000;
+
 function cookieOptions() {
   return {
     httpOnly: true,
@@ -59,15 +68,49 @@ function cookieOptions() {
   };
 }
 
+function getClientBaseUrl(): string {
+  return env.clientUrl.replace(/\/+$/, "");
+}
+
+function getGoogleCallbackUrl(req: Request): string {
+  if (env.googleCallbackUrl) return env.googleCallbackUrl;
+  return `${req.protocol}://${req.get("host")}/api/v1/auth/google/callback`;
+}
+
+function redirectWithAuthError(res: Response, message: string) {
+  const base = getClientBaseUrl();
+  const target = `${base}/?error=${encodeURIComponent(message)}`;
+  return res.redirect(target);
+}
+
+function statesMatch(a: string, b: string): boolean {
+  const bufA = Buffer.from(a);
+  const bufB = Buffer.from(b);
+  if (bufA.length !== bufB.length) return false;
+  return timingSafeEqual(bufA, bufB);
+}
+
+function normalizeDisplayName(name: string | undefined, email: string): string {
+  const trimmed = name?.trim() ?? "";
+  if (trimmed.length >= 2) return trimmed;
+  const emailPrefix = (email.split("@")[0] ?? "User").trim();
+  if (emailPrefix.length >= 2) return emailPrefix;
+  return `${emailPrefix} user`.trim();
+}
+
 function sanitizeUser(user: {
   _id: string;
   name: string;
   email: string;
+  avatar?: string | null | undefined;
+  authProvider?: string | null | undefined;
 }): UserResponse {
   return {
     id: user._id,
     name: user.name,
     email: user.email,
+    avatar: user.avatar ?? null,
+    authProvider: user.authProvider === "google" ? "google" : "local",
   };
 }
 
@@ -105,6 +148,8 @@ export const register = async (req: Request, res: Response) => {
       _id: user._id.toString(),
       name: user.name,
       email: user.email,
+      avatar: user.avatar,
+      authProvider: user.authProvider,
     }),
   };
 
@@ -117,6 +162,12 @@ export const login = async (req: Request, res: Response) => {
   const user = await userDao.findByEmail(String(email));
 
   if (!user) throw new notFound("User not found");
+
+  if (!user.passwordHash) {
+    throw new unauthorizedError(
+      "This account uses Google Sign-In. Please continue with Google.",
+    );
+  }
 
   const isValid = await comparePassword(String(password), user.passwordHash);
 
@@ -143,6 +194,8 @@ export const login = async (req: Request, res: Response) => {
       _id: user._id.toString(),
       name: user.name,
       email: user.email,
+      avatar: user.avatar,
+      authProvider: user.authProvider,
     }),
   };
 
@@ -212,6 +265,8 @@ export const refresh = async (req: Request, res: Response) => {
       _id: user._id.toString(),
       name: user.name,
       email: user.email,
+      avatar: user.avatar,
+      authProvider: user.authProvider,
     }),
   };
 
@@ -219,7 +274,7 @@ export const refresh = async (req: Request, res: Response) => {
 };
 
 export const logout = async (req:Request,res:Response) => {
-  const incomingToken = req.cookies[env.refreshCookieName] ?? (req.body.refreshToken ? String(req.body.refreshToken) : "");
+  const incomingToken = req.cookies?.[env.refreshCookieName] ?? (req.body?.refreshToken ? String(req.body.refreshToken) : "");
 
   if(incomingToken){
     try {
@@ -235,4 +290,114 @@ export const logout = async (req:Request,res:Response) => {
     message:"logged out successfully",
   })
 }
+
+export const googleAuth = (req: Request, res: Response) => {
+  if (!isGoogleOAuthConfigured()) {
+    return redirectWithAuthError(
+      res,
+      "Google login is not configured on the server yet.",
+    );
+  }
+
+  const state = randomBytes(32).toString("hex");
+  const redirectUri = getGoogleCallbackUrl(req);
+
+  res.cookie(GOOGLE_STATE_COOKIE, state, {
+    ...cookieOptions(),
+    maxAge: GOOGLE_STATE_TTL_MS,
+  });
+
+  return res.redirect(buildGoogleAuthUrl({ state, redirectUri }));
+};
+
+export const googleCallback = async (req: Request, res: Response) => {
+  const expectedState = req.cookies?.[GOOGLE_STATE_COOKIE] as string | undefined;
+  res.clearCookie(GOOGLE_STATE_COOKIE, cookieOptions());
+
+  if (!isGoogleOAuthConfigured()) {
+    return redirectWithAuthError(
+      res,
+      "Google login is not configured on the server yet.",
+    );
+  }
+
+  const oauthError =
+    typeof req.query.error === "string" ? req.query.error : undefined;
+  if (oauthError) {
+    const message =
+      oauthError === "access_denied"
+        ? "Google sign-in was cancelled"
+        : "Google sign-in failed";
+    return redirectWithAuthError(res, message);
+  }
+
+  const code = typeof req.query.code === "string" ? req.query.code : "";
+  const state = typeof req.query.state === "string" ? req.query.state : "";
+
+  if (!code || !state || !expectedState || !statesMatch(state, expectedState)) {
+    return redirectWithAuthError(
+      res,
+      "Invalid or expired Google sign-in session. Please try again.",
+    );
+  }
+
+  try {
+    const redirectUri = getGoogleCallbackUrl(req);
+    const tokens = await exchangeGoogleCode({ code, redirectUri });
+    const profile = await fetchGoogleUserProfile(tokens.access_token);
+
+    if (profile.email_verified === false) {
+      return redirectWithAuthError(
+        res,
+        "Your Google email address must be verified to sign in.",
+      );
+    }
+
+    const normalizedEmail = profile.email.toLowerCase();
+    let user = await userDao.findByGoogleId(profile.sub);
+
+    if (!user) {
+      const existingByEmail = await userDao.findByEmail(normalizedEmail);
+      if (existingByEmail) {
+        user = await userDao.linkGoogleAccount(existingByEmail._id.toString(), {
+          googleId: profile.sub,
+          avatar: profile.picture ?? null,
+        });
+      } else {
+        user = await userDao.createUser({
+          name: normalizeDisplayName(profile.name, normalizedEmail),
+          email: normalizedEmail,
+          googleId: profile.sub,
+          authProvider: "google",
+          avatar: profile.picture ?? null,
+        });
+      }
+    }
+
+    if (!user) {
+      return redirectWithAuthError(res, "Unable to sign in with Google");
+    }
+
+    const { refreshToken } = await createSessionAndTokens({
+      userId: user._id.toString(),
+      email: user.email,
+      userAgent: req.headers["user-agent"] ?? "unknown",
+      ipAddress: req.ip ?? "unknown",
+    });
+
+    res.cookie(env.refreshCookieName, refreshToken, cookieOptions());
+    return res.redirect(`${getClientBaseUrl()}/chat`);
+  } catch (error) {
+    console.error("Google OAuth callback error:", error);
+    const raw = error instanceof Error ? error.message : "";
+    let userMessage = "Unable to complete Google sign-in. Please try again.";
+    if (/invalid_grant/i.test(raw)) {
+      userMessage = "Google authorization expired. Please try signing in again.";
+    } else if (/invalid_client|redirect_uri_mismatch/i.test(raw)) {
+      userMessage =
+        "Google sign-in is misconfigured on the server (client or redirect URI mismatch).";
+    }
+    return redirectWithAuthError(res, userMessage);
+  }
+};
 

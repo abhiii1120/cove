@@ -1,16 +1,15 @@
-import { useState } from "react";
-import {useForm} from "react-hook-form";
 import AuthLayout from "../components/AuthLayout";
 import Input from "../components/Input";
 import Button from "../components/Button";
 import { useAuth } from "../../hooks/useAuth";
 
 export default function LoginForm() {
-  const {handleSubmit,navigate,onLoginSubmit,register,errors} = useAuth();
+  const {handleSubmit,navigate,onLoginSubmit,register,errors,loading,error} = useAuth();
  
   return (
     <AuthLayout
       heading="Welcome back"
+      error={error}
       footer={
         <>
           Don't have an account?{" "}
@@ -58,7 +57,7 @@ export default function LoginForm() {
           })}
         />
  
-        <Button type="submit" className="mt-2">
+        <Button type="submit" isLoading={loading} className="mt-2">
           Continue
         </Button>
       </form>
