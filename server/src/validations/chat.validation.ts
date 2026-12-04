@@ -11,7 +11,8 @@ export const sendMessageValidation = [
     .custom((value, { req }) => {
       const text = typeof value === "string" ? value.trim() : "";
       const images = Array.isArray(req.body?.images) ? req.body.images : [];
-      if (!text && images.length === 0) {
+      const regenerate = Boolean(req.body?.regenerate);
+      if (!text && images.length === 0 && !regenerate) {
         throw new Error("Message or an image attachment is required");
       }
       return true;
@@ -20,7 +21,8 @@ export const sendMessageValidation = [
     const text =
       typeof req.body?.message === "string" ? req.body.message.trim() : "";
     const images = Array.isArray(req.body?.images) ? req.body.images : [];
-    if (!text && images.length === 0) {
+    const regenerate = Boolean(req.body?.regenerate);
+    if (!text && images.length === 0 && !regenerate) {
       throw new Error("Message or an image attachment is required");
     }
     return true;
@@ -35,6 +37,10 @@ export const sendMessageValidation = [
     .optional()
     .isBoolean()
     .withMessage("webSearch must be a boolean"),
+  body("regenerate")
+    .optional()
+    .isBoolean()
+    .withMessage("regenerate must be a boolean"),
   body("images")
     .optional()
     .isArray({ max: 4 })
@@ -68,4 +74,15 @@ export const documentIdValidation = [
   param("documentId")
     .isMongoId()
     .withMessage("Document ID must be a valid mongodb objectId"),
+];
+
+export const renameConversationValidation = [
+  param("conversationId")
+    .isMongoId()
+    .withMessage("Conversation ID must be a valid mongodb objectId"),
+  body("title")
+    .isString()
+    .trim()
+    .isLength({ min: 1, max: 80 })
+    .withMessage("Title must be between 1 and 80 characters"),
 ];

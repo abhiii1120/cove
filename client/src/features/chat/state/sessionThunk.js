@@ -10,6 +10,15 @@ import {
   streamFinished,
 } from "./sessionSlice";
 
+let activeStreamController = null;
+
+export function abortActiveStream() {
+  if (activeStreamController) {
+    activeStreamController.abort();
+    activeStreamController = null;
+  }
+}
+
 export const fetchConversations = createAsyncThunk(
   "chatSession/fetchConversations",
   async (_, { rejectWithValue }) => {
@@ -52,7 +61,14 @@ export const fetchConversation = createAsyncThunk(
 export const sendChatMessage = createAsyncThunk(
   "chatSession/sendChatMessage",
   async (
-    { message, conversationId, localSessionId, images = [], webSearch = false },
+    {
+      message,
+      conversationId,
+      localSessionId,
+      images = [],
+      webSearch = false,
+      regenerate = false,
+    },
     { dispatch, rejectWithValue },
   ) => {
     const now = new Date().toISOString();
@@ -79,17 +95,23 @@ export const sendChatMessage = createAsyncThunk(
     dispatch(
       streamOptimisticStarted({
         sessionId: optimisticSessionId,
-        title: message.trim().slice(0, 30) || "New chat",
+        title: displayText.slice(0, 30) || "New chat",
         userMessage,
         aiMessage,
         isTempSession,
+        regenerate,
       }),
     );
+
+    const controller = new AbortController();
+    activeStreamController = controller;
 
     try {
       await chatService.sendMessageStream(message, conversationId, {
         images,
         webSearch,
+        regenerate,
+        signal: controller.signal,
         onStart: ({ conversationId: serverConversationId, title }) => {
           if (!serverConversationId) {
             throw new Error("Conversation ID is missing from the response");
@@ -120,17 +142,53 @@ export const sendChatMessage = createAsyncThunk(
           aiMessageId,
         }),
       );
+      return { aborted: false };
     } catch (error) {
+      if (error?.name === "AbortError" || controller.signal.aborted) {
+        dispatch(streamFinished({ aiMessageId }));
+        return { aborted: true };
+      }
       return rejectWithValue({
         message: parseError(error),
         userMessageId: userMessage.id,
         aiMessageId,
       });
+    } finally {
+      if (activeStreamController === controller) {
+        activeStreamController = null;
+      }
     }
   },
   {
     condition: (_, { getState }) =>
       getState().chatSession.sendStatus !== "loading",
+  },
+);
+
+export const renameChatSession = createAsyncThunk(
+  "chatSession/rename",
+  async ({ conversationId, title }, { rejectWithValue }) => {
+    try {
+      const { data } = await chatService.renameConversation(
+        conversationId,
+        title,
+      );
+      return data.conversation;
+    } catch (error) {
+      return rejectWithValue(parseError(error));
+    }
+  },
+);
+
+export const deleteChatSession = createAsyncThunk(
+  "chatSession/delete",
+  async (conversationId, { rejectWithValue }) => {
+    try {
+      await chatService.deleteConversation(conversationId);
+      return conversationId;
+    } catch (error) {
+      return rejectWithValue(parseError(error));
+    }
   },
 );
 

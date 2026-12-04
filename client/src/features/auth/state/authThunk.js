@@ -31,6 +31,14 @@ export const logout = createAsyncThunk('auth/logout',async() => {
     }
 })
 
+export const logoutAll = createAsyncThunk('auth/logoutAll', async () => {
+    try {
+        await authService.logoutAll();
+    } finally {
+        setAccessToken(null);
+    }
+})
+
 export const refresh = createAsyncThunk(
     'auth/refresh',
     async (_, { rejectWithValue }) => {

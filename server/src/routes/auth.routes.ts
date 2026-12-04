@@ -3,13 +3,17 @@ import { loginValidation, registerValidation } from "../validations/auth.validat
 import { validateRequest } from "../validations/validate-request.js";
 import { asyncHandler } from "../middlewares/asyncHandler.js";
 import {
+  getProfile,
   googleAuth,
   googleCallback,
   login,
   logout,
+  logoutAll,
   refresh,
   register,
+  revokeSession,
 } from "../controllers/auth.controller.js";
+import { authUserMiddleware } from "../middlewares/auth-user.js";
 
 const authRouter = Router();
 
@@ -23,5 +27,8 @@ authRouter.get('/google/callback',googleCallback);
 
 authRouter.post('/refresh',refresh);
 authRouter.post('/logout',logout);
+authRouter.get('/profile', authUserMiddleware, asyncHandler(getProfile));
+authRouter.delete('/sessions/:sessionId', authUserMiddleware, asyncHandler(revokeSession));
+authRouter.post('/logout-all', authUserMiddleware, asyncHandler(logoutAll));
 
 export default authRouter;

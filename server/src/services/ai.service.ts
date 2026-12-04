@@ -227,12 +227,14 @@ export async function* streamAssistantResponse({
   userMemory,
   retrievedChunks = [],
   webSearchResult,
+  signal,
 }: {
   messages: MongoMessage[];
   userId: string;
   userMemory?: string;
   retrievedChunks?: RetrievedChunk[];
   webSearchResult?: string;
+  signal?: AbortSignal;
 }): AsyncGenerator<StreamEvent> {
   const lastUserMessage =
     [...messages].reverse().find((m) => m.author === "user")?.content ?? "";
@@ -257,21 +259,34 @@ export async function* streamAssistantResponse({
     try {
       const stream = await fastGeminiModel.stream(lcMessages);
       for await (const chunk of stream) {
+        if (signal?.aborted) break;
         if (chunk.text) {
           fullContent += chunk.text;
           yield { event: "token", text: chunk.text };
         }
       }
     } catch (error) {
+      if (signal?.aborted || (error instanceof Error && error.name === "AbortError")) {
+        if (fullContent) {
+          yield {
+            event: "persist_ai",
+            content: fullContent,
+            toolCalls: [],
+          };
+        }
+        return;
+      }
       console.error("Failed during direct AI stream:", error);
       throw toFriendlyAiError(error);
     }
 
-    yield {
-      event: "persist_ai",
-      content: fullContent || "no content",
-      toolCalls: [],
-    };
+    if (fullContent || !signal?.aborted) {
+      yield {
+        event: "persist_ai",
+        content: fullContent || "no content",
+        toolCalls: [],
+      };
+    }
     return;
   }
 
@@ -291,12 +306,16 @@ export async function* streamAssistantResponse({
       },
     );
   } catch (error) {
+    if (signal?.aborted || (error instanceof Error && error.name === "AbortError")) {
+      return;
+    }
     console.error("Failed to start AI agent stream:", error);
     throw toFriendlyAiError(error);
   }
 
   try {
     for await (const [mode, data] of stream) {
+      if (signal?.aborted) break;
       if (mode === "messages") {
         const [token] = data;
         if (token.getType() === "ai" && token.text) {
@@ -335,6 +354,9 @@ export async function* streamAssistantResponse({
       }
     }
   } catch (error) {
+    if (signal?.aborted || (error instanceof Error && error.name === "AbortError")) {
+      return;
+    }
     console.error("Error during AI agent stream:", error);
     throw toFriendlyAiError(error);
   }

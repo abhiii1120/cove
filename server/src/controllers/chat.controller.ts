@@ -13,6 +13,7 @@ import { retrieveRelevantChunks } from "../services/rag.service.js";
 import { getResultFromWeb } from "../services/web.service.js";
 import type { DocumentSource } from "../types/chat.js";
 import { ApiError } from "../utils/errors/apiError.js";
+import BadRequestError from "../utils/errors/badRequest.js";
 import notFound from "../utils/errors/notFound.js";
 import { toFriendlyAiError } from "../utils/errors/formatError.js";
 
@@ -120,13 +121,18 @@ export const chatController = async (
   const rawText = typeof req.body.message === "string" ? req.body.message.trim() : "";
   const images = Array.isArray(req.body.images) ? req.body.images : [];
   const webSearch = Boolean(req.body.webSearch);
-  const message = rawText || "Analyze the attached image(s).";
+  const regenerate = Boolean(req.body.regenerate);
+  let message = rawText || "Analyze the attached image(s).";
 
   let conversationTitle: string;
   const user = req.user;
 
   if (!user) {
     throw new unauthorizedError("Unauthorized access");
+  }
+
+  if (regenerate && !conversationId) {
+    throw new BadRequestError("conversationId is required to regenerate");
   }
 
   let titlePromise: Promise<string | null> | null = null;
@@ -165,12 +171,21 @@ export const chatController = async (
     conversationTitle = conversation.title;
   }
 
-  await messageDao.createMessage({
-    content: message,
-    author: "user",
-    conversation: conversationId,
-    ...(images.length ? { images } : {}),
-  });
+  if (regenerate) {
+    const lastUserMessage =
+      await messageDao.deleteTrailingAssistantMessages(conversationId);
+    if (!lastUserMessage) {
+      throw new BadRequestError("No user message found to regenerate from");
+    }
+    message = lastUserMessage.content;
+  } else {
+    await messageDao.createMessage({
+      content: message,
+      author: "user",
+      conversation: conversationId,
+      ...(images.length ? { images } : {}),
+    });
+  }
 
   const webSearchPromise = webSearch
     ? getResultFromWeb({ query: message }).catch((err) => {
@@ -211,6 +226,17 @@ export const chatController = async (
     res.write(`event: sources\ndata: ${JSON.stringify(sources)}\n\n`);
   }
 
+  const abortController = new AbortController();
+  let streamCompleted = false;
+  let partialAiContent = "";
+  let persistedFinalAi = false;
+
+  res.on("close", () => {
+    if (!streamCompleted) {
+      abortController.abort();
+    }
+  });
+
   try {
     for await (const item of streamAssistantResponse({
       messages,
@@ -218,10 +244,15 @@ export const chatController = async (
       ...(userMemory ? { userMemory } : {}),
       retrievedChunks,
       ...(webSearchResult ? { webSearchResult } : {}),
+      signal: abortController.signal,
     })) {
+      if (abortController.signal.aborted) break;
+
       if (item.event === "token") {
+        partialAiContent += item.text;
         res.write(`data: ${JSON.stringify(item.text)}\n\n`);
       } else if (item.event === "persist_ai") {
+        persistedFinalAi = true;
         await messageDao.createMessage({
           content: item.content,
           author: "ai",
@@ -241,7 +272,22 @@ export const chatController = async (
       }
     }
 
-    if (titlePromise) {
+    if (
+      abortController.signal.aborted &&
+      !persistedFinalAi &&
+      partialAiContent.trim().length > 0
+    ) {
+      await messageDao.createMessage({
+        content: partialAiContent,
+        author: "ai",
+        conversation: conversationId,
+        ...(sources.length > 0 ? { sources } : {}),
+      });
+    }
+
+    streamCompleted = true;
+
+    if (!abortController.signal.aborted && titlePromise) {
       const updatedTitle = await titlePromise;
       if (updatedTitle) {
         res.write(
@@ -250,12 +296,64 @@ export const chatController = async (
       }
     }
   } catch (error) {
-    console.error("Error while streaming AI response:", error);
-    const friendlyError = toFriendlyAiError(error);
-    res.write(
-      `event: error\ndata: ${JSON.stringify({ message: friendlyError.message })}\n\n`,
-    );
+    if (!abortController.signal.aborted) {
+      console.error("Error while streaming AI response:", error);
+      const friendlyError = toFriendlyAiError(error);
+      res.write(
+        `event: error\ndata: ${JSON.stringify({ message: friendlyError.message })}\n\n`,
+      );
+    }
   }
 
-  res.end();
+  if (!res.writableEnded) {
+    res.end();
+  }
+};
+
+export const renameConversation = async (req: Request, res: Response) => {
+  const user = req.user;
+  if (!user) {
+    throw new unauthorizedError("Unauthorized access");
+  }
+
+  const conversationId = String(req.params.conversationId);
+  const title = String(req.body.title).trim();
+
+  const updated = await conversationDao.renameConversation(
+    conversationId,
+    user.userId,
+    title,
+  );
+  if (!updated) {
+    throw new notFound("Conversation not found");
+  }
+
+  res.status(200).json({
+    conversation: {
+      id: updated._id.toString(),
+      title: updated.title,
+      updatedAt: updated.updatedAt,
+    },
+  });
+};
+
+export const deleteConversation = async (req: Request, res: Response) => {
+  const user = req.user;
+  if (!user) {
+    throw new unauthorizedError("Unauthorized access");
+  }
+
+  const conversationId = String(req.params.conversationId);
+  const deleted = await conversationDao.deleteConversation(
+    conversationId,
+    user.userId,
+  );
+  if (!deleted) {
+    throw new notFound("Conversation not found");
+  }
+
+  res.status(200).json({
+    message: "Conversation deleted",
+    conversationId,
+  });
 };

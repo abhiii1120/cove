@@ -8,6 +8,7 @@ export type RequestMessage = {
   message?: string;
   conversationId?: string;
   webSearch?: boolean;
+  regenerate?: boolean;
   images?: ImageAttachment[];
 };
 

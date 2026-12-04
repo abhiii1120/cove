@@ -1,17 +1,21 @@
-import { logout } from "@/features/auth/state/authThunk";
+import { logout, logoutAll } from "@/features/auth/state/authThunk";
 import { useEffect, useMemo } from "react";
 import { useDispatch, useSelector } from "react-redux";
 import { useNavigate } from "react-router";
 import {
+  abortActiveStream,
+  deleteChatSession,
   fetchConversation,
   fetchConversations,
   removeConversationDocument,
+  renameChatSession,
   sendChatMessage,
   uploadConversationDocument,
 } from "../state/sessionThunk";
 import {
   clearChatError,
   createLocalSession,
+  localSessionRemoved,
   setActiveSession,
 } from "../state/sessionSlice";
 import { generateId } from "@/shared/utils/utils";
@@ -21,7 +25,14 @@ export let useChat = () => {
   let navigate = useNavigate();
 
   const handleLogout = async () => {
+    abortActiveStream();
     await dispatch(logout());
+    navigate("/");
+  };
+
+  const handleLogoutAll = async () => {
+    abortActiveStream();
+    await dispatch(logoutAll());
     navigate("/");
   };
 
@@ -96,8 +107,37 @@ export let useChat = () => {
     ).unwrap();
   };
 
+  const stopGeneration = () => {
+    abortActiveStream();
+  };
+
+  const regenerateLastResponse = (options = {}) => {
+    if (!activeSession?.id || activeSession.isLocal) return Promise.resolve();
+    return dispatch(
+      sendChatMessage({
+        message: "",
+        conversationId: activeSession.id,
+        webSearch: options.webSearch,
+        regenerate: true,
+      }),
+    ).unwrap();
+  };
+
+  const renameSession = (conversationId, title) => {
+    return dispatch(renameChatSession({ conversationId, title })).unwrap();
+  };
+
+  const deleteSession = (session) => {
+    if (session.isLocal) {
+      dispatch(localSessionRemoved(session.id));
+      return Promise.resolve();
+    }
+    return dispatch(deleteChatSession(session.id)).unwrap();
+  };
+
   return {
     handleLogout,
+    handleLogoutAll,
     activeSession,
     activeSessionId,
     listStatus,
@@ -109,6 +149,10 @@ export let useChat = () => {
     createSession,
     setActive,
     sendMessage,
+    stopGeneration,
+    regenerateLastResponse,
+    renameSession,
+    deleteSession,
     uploadDocument,
     removeDocument,
     sessions

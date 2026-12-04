@@ -57,6 +57,22 @@ class MessageDao {
       })),
     }));
   }
+
+  async deleteTrailingAssistantMessages(conversationId: string) {
+    const lastUserMessage = await messageModel
+      .findOne({ conversation: conversationId, author: "user" })
+      .sort({ _id: -1 })
+      .lean();
+
+    if (!lastUserMessage) return null;
+
+    await messageModel.deleteMany({
+      conversation: conversationId,
+      _id: { $gt: lastUserMessage._id },
+    });
+
+    return lastUserMessage;
+  }
 }
 
 export const messageDao = new MessageDao();

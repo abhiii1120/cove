@@ -54,6 +54,12 @@ export const chatService = {
   getConversation(conversationId) {
     return httpClient.get(`/chat/conversations/${conversationId}`);
   },
+  renameConversation(conversationId, title) {
+    return httpClient.patch(`/chat/conversations/${conversationId}`, { title });
+  },
+  deleteConversation(conversationId) {
+    return httpClient.delete(`/chat/conversations/${conversationId}`);
+  },
   uploadDocument(file, conversationId) {
     const formData = new FormData();
     formData.append("file", file);
@@ -70,7 +76,16 @@ export const chatService = {
   async sendMessageStream(
     message,
     conversationId,
-    { onStart, onChunk, onTitle, onSources, images, webSearch, signal } = {},
+    {
+      onStart,
+      onChunk,
+      onTitle,
+      onSources,
+      images,
+      webSearch,
+      regenerate,
+      signal,
+    } = {},
   ) {
     const res = await postConversationStream(
       {
@@ -78,6 +93,7 @@ export const chatService = {
         ...(conversationId ? { conversationId } : {}),
         ...(images?.length ? { images } : {}),
         ...(webSearch ? { webSearch: true } : {}),
+        ...(regenerate ? { regenerate: true } : {}),
       },
       signal,
     );

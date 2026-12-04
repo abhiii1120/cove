@@ -8,6 +8,7 @@ import CoveLogo from "@/shared/ui/icons/CoveLogo";
 import { getInitials } from "@/shared/utils/utils";
 import { useChat } from "../../hooks/useChat";
 import MessageContent from "../component/MessageContent";
+import ProfileModal from "../component/ProfileModal";
 
 function IconCompose({ className = "h-4 w-4" }) {
   return (
@@ -118,6 +119,42 @@ function IconGlobe({ className = "h-4 w-4" }) {
   );
 }
 
+function IconSearch({ className = "h-3.5 w-3.5" }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" className={className}>
+      <circle cx="11" cy="11" r="7" stroke="currentColor" strokeWidth="1.7" />
+      <path
+        d="m20 20-3.5-3.5"
+        stroke="currentColor"
+        strokeWidth="1.7"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+}
+
+function IconTrash({ className = "h-3.5 w-3.5" }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" className={className}>
+      <path
+        d="M3 6h18M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2m-9 0h10l-1 14a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1L7 6Z"
+        stroke="currentColor"
+        strokeWidth="1.6"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+function IconStop({ className = "h-3.5 w-3.5" }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="currentColor" className={className}>
+      <rect x="6" y="6" width="12" height="12" rx="2" />
+    </svg>
+  );
+}
+
 const MAX_IMAGES = 4;
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 const ALLOWED_IMAGE_TYPES = new Set([
@@ -140,6 +177,7 @@ const Chat = () => {
   const { user } = useSelector((state) => state.auth);
   const {
     handleLogout,
+    handleLogoutAll,
     activeSession,
     activeSessionStatus,
     clearError,
@@ -147,6 +185,10 @@ const Chat = () => {
     error,
     listStatus,
     sendMessage,
+    stopGeneration,
+    regenerateLastResponse,
+    renameSession,
+    deleteSession,
     sendStatus,
     uploadStatus,
     uploadDocument,
@@ -158,6 +200,10 @@ const Chat = () => {
   const activeMessages = activeSession?.messages;
   const attachedDocuments = activeSession?.documents || [];
   const [message, setMessage] = useState("");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [editingSessionId, setEditingSessionId] = useState(null);
+  const [editingTitle, setEditingTitle] = useState("");
+  const [profileOpen, setProfileOpen] = useState(false);
   const [attachedImages, setAttachedImages] = useState([]);
   const [webSearchMode, setWebSearchMode] = useState(false);
   const [plusMenuOpen, setPlusMenuOpen] = useState(false);
@@ -306,6 +352,43 @@ const Chat = () => {
     [sessions],
   );
 
+  const filteredSessions = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return sortedSessions;
+    return sortedSessions.filter((session) =>
+      (session.title || "").toLowerCase().includes(q),
+    );
+  }, [sortedSessions, searchQuery]);
+
+  const handleStartRename = (session, e) => {
+    e.stopPropagation();
+    setEditingSessionId(session.id);
+    setEditingTitle(session.title || "");
+  };
+
+  const handleSaveRename = async (session) => {
+    const nextTitle = editingTitle.trim();
+    setEditingSessionId(null);
+    if (!nextTitle || nextTitle === session.title || session.isLocal) return;
+    try {
+      await renameSession(session.id, nextTitle);
+    } catch {
+      // error shown via Redux error banner
+    }
+  };
+
+  const handleDeleteSession = async (session, e) => {
+    e.stopPropagation();
+    if (editingSessionId === session.id) {
+      setEditingSessionId(null);
+    }
+    try {
+      await deleteSession(session);
+    } catch {
+      // error shown via Redux error banner
+    }
+  };
+
   const showEmptyState =
     !activeSession || activeSession.messages?.length === 0;
 
@@ -347,8 +430,8 @@ const Chat = () => {
           </button>
         </div>
 
-        {/* New chat */}
-        <div className="px-2 py-2">
+        {/* New chat + search */}
+        <div className="space-y-2 px-2 py-2">
           <button
             type="button"
             onClick={() => {
@@ -360,11 +443,33 @@ const Chat = () => {
             <IconCompose className="h-4 w-4 text-white/80" />
             <span>New chat</span>
           </button>
+
+          <div className="relative">
+            <IconSearch className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-white/35" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search chats"
+              aria-label="Search conversations"
+              className="w-full rounded-lg border border-white/[0.06] bg-[#212121]/70 py-1.5 pr-7 pl-8 text-xs text-[#ECECEC] placeholder-white/35 outline-none transition-colors focus:border-white/20 focus:bg-[#212121]"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery("")}
+                aria-label="Clear search"
+                className="absolute top-1/2 right-2 -translate-y-1/2 text-xs text-white/40 hover:text-white"
+              >
+                ×
+              </button>
+            )}
+          </div>
         </div>
 
         {/* Conversations */}
         <nav className="flex-1 space-y-0.5 overflow-y-auto px-2 pb-2">
-          <p className="px-3 pt-3 pb-1.5 text-xs font-medium text-white/40">
+          <p className="px-3 pt-2 pb-1.5 text-xs font-medium text-white/40">
             Recents
           </p>
           {listStatus === "loading" && (
@@ -372,25 +477,85 @@ const Chat = () => {
               Loading conversations...
             </p>
           )}
-          {sortedSessions.map((session) => (
-            <button
-              key={session.id}
-              onClick={() => {
-                setActive(session.id);
-                setMobileSidebarOpen(false);
-              }}
-              className={`group flex w-full items-center rounded-lg px-3 py-2 text-left text-sm transition-colors ${
-                session.id === activeSession?.id
-                  ? "bg-[#262626] font-medium text-white"
-                  : "text-white/75 hover:bg-[#212121] hover:text-white"
-              }`}
-            >
-              <span className="truncate">{session.title}</span>
-            </button>
-          ))}
-          {listStatus !== "loading" && !sortedSessions.length && (
+          {filteredSessions.map((session) => {
+            const isActive = session.id === activeSession?.id;
+            const isEditing = editingSessionId === session.id;
+
+            return (
+              <div
+                key={session.id}
+                onClick={() => {
+                  if (!isEditing) {
+                    setActive(session.id);
+                    setMobileSidebarOpen(false);
+                  }
+                }}
+                className={`group flex w-full cursor-pointer items-center justify-between gap-1.5 rounded-lg px-3 py-2 text-left text-sm transition-colors ${
+                  isActive
+                    ? "bg-[#262626] font-medium text-white"
+                    : "text-white/75 hover:bg-[#212121] hover:text-white"
+                }`}
+              >
+                {isEditing ? (
+                  <input
+                    type="text"
+                    autoFocus
+                    value={editingTitle}
+                    onClick={(e) => e.stopPropagation()}
+                    onChange={(e) => setEditingTitle(e.target.value)}
+                    onBlur={() => handleSaveRename(session)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        handleSaveRename(session);
+                      } else if (e.key === "Escape") {
+                        setEditingSessionId(null);
+                      }
+                    }}
+                    className="min-w-0 flex-1 rounded bg-[#141414] px-1.5 py-0.5 text-sm text-white outline-none ring-1 ring-white/25"
+                  />
+                ) : (
+                  <span className="min-w-0 flex-1 truncate">
+                    {session.title}
+                  </span>
+                )}
+
+                {!isEditing && (
+                  <div
+                    className={`flex shrink-0 items-center gap-0.5 transition-opacity ${
+                      isActive
+                        ? "opacity-100"
+                        : "opacity-0 group-hover:opacity-100"
+                    }`}
+                  >
+                    {!session.isLocal && (
+                      <button
+                        type="button"
+                        onClick={(e) => handleStartRename(session, e)}
+                        title="Rename chat"
+                        aria-label={`Rename ${session.title}`}
+                        className="rounded p-1 text-white/45 transition-colors hover:bg-white/10 hover:text-white"
+                      >
+                        <IconCompose className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={(e) => handleDeleteSession(session, e)}
+                      title="Delete chat"
+                      aria-label={`Delete ${session.title}`}
+                      className="rounded p-1 text-white/45 transition-colors hover:bg-red-500/15 hover:text-red-300"
+                    >
+                      <IconTrash className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                )}
+              </div>
+            );
+          })}
+          {listStatus !== "loading" && !filteredSessions.length && (
             <p className="px-3 py-1.5 text-[13px] text-white/40">
-              No chats yet
+              {searchQuery ? "No matching chats" : "No chats yet"}
             </p>
           )}
         </nav>
@@ -400,11 +565,14 @@ const Chat = () => {
           {menuOpen && (
             <div className="absolute right-2 bottom-full left-2 mb-2 overflow-hidden rounded-xl border border-white/10 bg-[#262626] p-1 shadow-xl shadow-black/50">
               <button
-                onClick={() => setMenuOpen(false)}
+                onClick={() => {
+                  setMenuOpen(false);
+                  setProfileOpen(true);
+                }}
                 className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-sm text-white/85 transition-colors hover:bg-white/10"
               >
                 <IconUser className="h-4 w-4" />
-                Profile
+                Profile & Sessions
               </button>
               <button
                 onClick={handleLogout}
@@ -492,40 +660,57 @@ const Chat = () => {
             </div>
           ) : (
             <div className="mx-auto flex max-w-3xl flex-col gap-6 px-4 pt-4 pb-8">
-              {activeSession.messages?.map((msg) => (
-                <div
-                  key={msg.id}
-                  className={`flex ${
-                    msg.author === "user" ? "justify-end" : "justify-start"
-                  }`}
-                >
-                  {msg.author === "user" ? (
-                    <div className="max-w-[78%] rounded-3xl bg-[#153B62] px-4.5 py-2.5 text-[#F3F4F6]">
-                      <MessageContent message={msg} />
-                    </div>
-                  ) : (
-                    <div className="w-full">
-                      {msg.content ? (
+              {activeSession.messages?.map((msg, idx) => {
+                const isLastMessage = idx === activeSession.messages.length - 1;
+                const canRegenerate =
+                  isLastMessage &&
+                  msg.author === "ai" &&
+                  sendStatus !== "loading" &&
+                  !activeSession.isLocal;
+
+                return (
+                  <div
+                    key={msg.id}
+                    className={`flex ${
+                      msg.author === "user" ? "justify-end" : "justify-start"
+                    }`}
+                  >
+                    {msg.author === "user" ? (
+                      <div className="max-w-[78%] rounded-3xl bg-[#153B62] px-4.5 py-2.5 text-[#F3F4F6]">
                         <MessageContent message={msg} />
-                      ) : (
-                        sendStatus === "loading" && (
-                          <div
-                            role="status"
-                            aria-live="polite"
-                            className="flex items-center gap-2.5 py-1 text-sm text-white/50"
-                          >
-                            <span
-                              className="h-2 w-2 animate-pulse rounded-full bg-white/70"
-                              aria-hidden="true"
-                            />
-                            <span>Thinking…</span>
-                          </div>
-                        )
-                      )}
-                    </div>
-                  )}
-                </div>
-              ))}
+                      </div>
+                    ) : (
+                      <div className="w-full">
+                        {msg.content ? (
+                          <MessageContent
+                            message={msg}
+                            canRegenerate={canRegenerate}
+                            onRegenerate={() =>
+                              regenerateLastResponse({
+                                webSearch: webSearchMode,
+                              })
+                            }
+                          />
+                        ) : (
+                          sendStatus === "loading" && (
+                            <div
+                              role="status"
+                              aria-live="polite"
+                              className="flex items-center gap-2.5 py-1 text-sm text-white/50"
+                            >
+                              <span
+                                className="h-2 w-2 animate-pulse rounded-full bg-white/70"
+                                aria-hidden="true"
+                              />
+                              <span>Thinking…</span>
+                            </div>
+                          )
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
 
               <div ref={messagesEndRef} />
             </div>
@@ -769,28 +954,32 @@ const Chat = () => {
                 disabled:cursor-not-allowed disabled:opacity-50"
             />
 
-            <button
-              type="submit"
-              disabled={
-                (!message.trim() && attachedImages.length === 0) ||
-                sendStatus === "loading" ||
-                uploadStatus === "loading"
-              }
-              aria-label={
-                sendStatus === "loading"
-                  ? "Generating response"
-                  : "Send message"
-              }
-              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full
-                bg-white text-[#0D0D0D] transition-colors hover:bg-white/90
-                disabled:cursor-not-allowed disabled:bg-white/15 disabled:text-white/30"
-            >
-              {sendStatus === "loading" ? (
-                <span className="h-4 w-4 animate-spin rounded-full border-2 border-white/30 border-t-white" />
-              ) : (
+            {sendStatus === "loading" ? (
+              <button
+                type="button"
+                onClick={stopGeneration}
+                title="Stop generating"
+                aria-label="Stop generating"
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full
+                  bg-white text-[#0D0D0D] transition-colors hover:bg-white/90"
+              >
+                <IconStop className="h-3.5 w-3.5" />
+              </button>
+            ) : (
+              <button
+                type="submit"
+                disabled={
+                  (!message.trim() && attachedImages.length === 0) ||
+                  uploadStatus === "loading"
+                }
+                aria-label="Send message"
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full
+                  bg-white text-[#0D0D0D] transition-colors hover:bg-white/90
+                  disabled:cursor-not-allowed disabled:bg-white/15 disabled:text-white/30"
+              >
                 <IconArrowUp className="h-4 w-4" />
-              )}
-            </button>
+              </button>
+            )}
           </form>
 
           <p className="mx-auto mt-2 max-w-3xl text-center text-xs text-white/35">
@@ -798,6 +987,13 @@ const Chat = () => {
           </p>
         </div>
       </div>
+
+      <ProfileModal
+        isOpen={profileOpen}
+        onClose={() => setProfileOpen(false)}
+        fallbackUser={user}
+        onLogoutAll={handleLogoutAll}
+      />
     </div>
   );
 };

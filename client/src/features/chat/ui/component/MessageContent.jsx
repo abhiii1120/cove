@@ -206,7 +206,91 @@ function SourceCitations({ sources }) {
   );
 }
 
-export default function MessageContent({ message }) {
+function MessageActions({ content, canRegenerate, onRegenerate }) {
+  const [copied, setCopied] = useState(false);
+
+  const handleCopy = async () => {
+    try {
+      await navigator.clipboard.writeText(content || "");
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1800);
+    } catch {
+      // clipboard unavailable
+    }
+  };
+
+  return (
+    <div className="mt-2 flex items-center gap-1.5 text-xs text-white/45">
+      <button
+        type="button"
+        onClick={handleCopy}
+        title="Copy response"
+        className="inline-flex items-center gap-1 rounded-lg px-2 py-1 transition-colors hover:bg-white/[0.08] hover:text-white/85"
+      >
+        {copied ? (
+          <>
+            <svg viewBox="0 0 24 24" fill="none" className="h-3.5 w-3.5">
+              <path
+                d="M5 13l4 4L19 7"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
+            <span>Copied</span>
+          </>
+        ) : (
+          <>
+            <svg viewBox="0 0 24 24" fill="none" className="h-3.5 w-3.5">
+              <rect
+                x="9"
+                y="9"
+                width="11"
+                height="11"
+                rx="2"
+                stroke="currentColor"
+                strokeWidth="1.6"
+              />
+              <path
+                d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"
+                stroke="currentColor"
+                strokeWidth="1.6"
+              />
+            </svg>
+            <span>Copy</span>
+          </>
+        )}
+      </button>
+
+      {canRegenerate && onRegenerate && (
+        <button
+          type="button"
+          onClick={onRegenerate}
+          title="Regenerate response"
+          className="inline-flex items-center gap-1 rounded-lg px-2 py-1 transition-colors hover:bg-white/[0.08] hover:text-white/85"
+        >
+          <svg viewBox="0 0 24 24" fill="none" className="h-3.5 w-3.5">
+            <path
+              d="M3 12a9 9 0 0 1 15.36-6.36L21 8M21 3v5h-5M21 12a9 9 0 0 1-15.36 6.36L3 16M3 21v-5h5"
+              stroke="currentColor"
+              strokeWidth="1.6"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
+          <span>Regenerate</span>
+        </button>
+      )}
+    </div>
+  );
+}
+
+export default function MessageContent({
+  message,
+  canRegenerate = false,
+  onRegenerate,
+}) {
   if (message.author === "ai") {
     return (
       <div>
@@ -219,7 +303,18 @@ export default function MessageContent({ message }) {
             {message.content}
           </ReactMarkdown>
         </div>
-        {!message.isStreaming && <SourceCitations sources={message.sources} />}
+        {!message.isStreaming && (
+          <>
+            <SourceCitations sources={message.sources} />
+            {message.content && (
+              <MessageActions
+                content={message.content}
+                canRegenerate={canRegenerate}
+                onRegenerate={onRegenerate}
+              />
+            )}
+          </>
+        )}
       </div>
     );
   }

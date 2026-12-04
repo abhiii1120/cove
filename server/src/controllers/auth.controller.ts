@@ -291,6 +291,86 @@ export const logout = async (req:Request,res:Response) => {
   })
 }
 
+export const getProfile = async (req: Request, res: Response) => {
+  const authUser = req.user;
+  if (!authUser) {
+    throw new unauthorizedError("Unauthorized access");
+  }
+
+  const user = await userDao.findById(authUser.userId);
+  if (!user) {
+    throw new notFound("User not found");
+  }
+
+  let currentSessionId: string | null = null;
+  const incomingToken = req.cookies?.[env.refreshCookieName];
+  if (typeof incomingToken === "string" && incomingToken) {
+    try {
+      const payload = verifyRefreshToken(incomingToken);
+      currentSessionId = payload.sessionId;
+    } catch {
+      currentSessionId = null;
+    }
+  }
+
+  const sessions = await sessionDao.findActiveByUser(authUser.userId);
+
+  res.status(200).json({
+    user: sanitizeUser({
+      _id: user._id.toString(),
+      name: user.name,
+      email: user.email,
+      avatar: user.avatar,
+      authProvider: user.authProvider,
+    }),
+    sessions: sessions.map((session) => ({
+      id: session._id.toString(),
+      userAgent: session.userAgent,
+      ipAddress: session.ipAddress,
+      lastUsedAt: session.lastUsedAt,
+      createdAt: session.createdAt,
+      expiresAt: session.expiresAt,
+      isCurrent: currentSessionId === session._id.toString(),
+    })),
+  });
+};
+
+export const revokeSession = async (req: Request, res: Response) => {
+  const authUser = req.user;
+  if (!authUser) {
+    throw new unauthorizedError("Unauthorized access");
+  }
+
+  const sessionId = String(req.params.sessionId || "");
+  if (!Types.ObjectId.isValid(sessionId)) {
+    throw new notFound("Session not found");
+  }
+
+  const revoked = await sessionDao.revokeByIdAndUser(sessionId, authUser.userId);
+  if (!revoked) {
+    throw new notFound("Session not found");
+  }
+
+  res.status(200).json({
+    message: "Session revoked",
+    sessionId,
+  });
+};
+
+export const logoutAll = async (req: Request, res: Response) => {
+  const authUser = req.user;
+  if (!authUser) {
+    throw new unauthorizedError("Unauthorized access");
+  }
+
+  await sessionDao.revokeAllByUser(authUser.userId);
+  res.clearCookie(env.refreshCookieName, cookieOptions());
+
+  res.status(200).json({
+    message: "Logged out from all devices",
+  });
+};
+
 export const googleAuth = (req: Request, res: Response) => {
   if (!isGoogleOAuthConfigured()) {
     return redirectWithAuthError(
