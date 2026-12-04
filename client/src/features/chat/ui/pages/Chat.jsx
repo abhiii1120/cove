@@ -137,9 +137,30 @@ function IconTrash({ className = "h-3.5 w-3.5" }) {
   return (
     <svg viewBox="0 0 24 24" fill="none" className={className}>
       <path
-        d="M3 6h18M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2m-9 0h10l-1 14a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1L7 6Z"
+        d="M3 6h18"
         stroke="currentColor"
-        strokeWidth="1.6"
+        strokeWidth="1.7"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"
+        stroke="currentColor"
+        strokeWidth="1.7"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"
+        stroke="currentColor"
+        strokeWidth="1.7"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M10 11v6M14 11v6"
+        stroke="currentColor"
+        strokeWidth="1.7"
         strokeLinecap="round"
         strokeLinejoin="round"
       />
@@ -151,6 +172,16 @@ function IconStop({ className = "h-3.5 w-3.5" }) {
   return (
     <svg viewBox="0 0 24 24" fill="currentColor" className={className}>
       <rect x="6" y="6" width="12" height="12" rx="2" />
+    </svg>
+  );
+}
+
+function IconMore({ className = "h-4 w-4" }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="currentColor" className={className}>
+      <circle cx="5" cy="12" r="1.75" />
+      <circle cx="12" cy="12" r="1.75" />
+      <circle cx="19" cy="12" r="1.75" />
     </svg>
   );
 }
@@ -203,6 +234,9 @@ const Chat = () => {
   const [searchQuery, setSearchQuery] = useState("");
   const [editingSessionId, setEditingSessionId] = useState(null);
   const [editingTitle, setEditingTitle] = useState("");
+  const [openSessionMenuId, setOpenSessionMenuId] = useState(null);
+  const [deleteTargetSession, setDeleteTargetSession] = useState(null);
+  const [deletingSession, setDeletingSession] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const [attachedImages, setAttachedImages] = useState([]);
   const [webSearchMode, setWebSearchMode] = useState(false);
@@ -217,10 +251,43 @@ const Chat = () => {
   const fileInputRef = useRef(null);
   const imageInputRef = useRef(null);
   const plusMenuRef = useRef(null);
+  const sessionMenuRef = useRef(null);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [activeMessages]);
+
+  useEffect(() => {
+    if (!openSessionMenuId) return;
+    const handleOutside = (event) => {
+      if (
+        sessionMenuRef.current &&
+        !sessionMenuRef.current.contains(event.target)
+      ) {
+        setOpenSessionMenuId(null);
+      }
+    };
+    const handleKey = (event) => {
+      if (event.key === "Escape") setOpenSessionMenuId(null);
+    };
+    document.addEventListener("mousedown", handleOutside);
+    document.addEventListener("keydown", handleKey);
+    return () => {
+      document.removeEventListener("mousedown", handleOutside);
+      document.removeEventListener("keydown", handleKey);
+    };
+  }, [openSessionMenuId]);
+
+  useEffect(() => {
+    if (!deleteTargetSession) return;
+    const handleKey = (event) => {
+      if (event.key === "Escape" && !deletingSession) {
+        setDeleteTargetSession(null);
+      }
+    };
+    document.addEventListener("keydown", handleKey);
+    return () => document.removeEventListener("keydown", handleKey);
+  }, [deleteTargetSession, deletingSession]);
 
   useEffect(() => {
     if (!plusMenuOpen) return;
@@ -362,6 +429,7 @@ const Chat = () => {
 
   const handleStartRename = (session, e) => {
     e.stopPropagation();
+    setOpenSessionMenuId(null);
     setEditingSessionId(session.id);
     setEditingTitle(session.title || "");
   };
@@ -377,15 +445,26 @@ const Chat = () => {
     }
   };
 
-  const handleDeleteSession = async (session, e) => {
+  const handleRequestDeleteSession = (session, e) => {
     e.stopPropagation();
-    if (editingSessionId === session.id) {
+    setOpenSessionMenuId(null);
+    setDeleteTargetSession(session);
+  };
+
+  const handleConfirmDeleteSession = async () => {
+    if (!deleteTargetSession || deletingSession) return;
+    const target = deleteTargetSession;
+    setDeletingSession(true);
+    if (editingSessionId === target.id) {
       setEditingSessionId(null);
     }
     try {
-      await deleteSession(session);
+      await deleteSession(target);
+      setDeleteTargetSession(null);
     } catch {
-      // error shown via Redux error banner
+      setDeleteTargetSession(null);
+    } finally {
+      setDeletingSession(false);
     }
   };
 
@@ -480,6 +559,7 @@ const Chat = () => {
           {filteredSessions.map((session) => {
             const isActive = session.id === activeSession?.id;
             const isEditing = editingSessionId === session.id;
+            const isMenuOpen = openSessionMenuId === session.id;
 
             return (
               <div
@@ -490,8 +570,8 @@ const Chat = () => {
                     setMobileSidebarOpen(false);
                   }
                 }}
-                className={`group flex w-full cursor-pointer items-center justify-between gap-1.5 rounded-lg px-3 py-2 text-left text-sm transition-colors ${
-                  isActive
+                className={`group relative flex w-full cursor-pointer items-center justify-between gap-1.5 rounded-lg px-3 py-2 text-left text-sm transition-colors ${
+                  isActive || isMenuOpen
                     ? "bg-[#262626] font-medium text-white"
                     : "text-white/75 hover:bg-[#212121] hover:text-white"
                 }`}
@@ -522,32 +602,59 @@ const Chat = () => {
 
                 {!isEditing && (
                   <div
-                    className={`flex shrink-0 items-center gap-0.5 transition-opacity ${
-                      isActive
+                    ref={isMenuOpen ? sessionMenuRef : null}
+                    className={`relative shrink-0 transition-opacity ${
+                      isActive || isMenuOpen
                         ? "opacity-100"
                         : "opacity-0 group-hover:opacity-100"
                     }`}
                   >
-                    {!session.isLocal && (
-                      <button
-                        type="button"
-                        onClick={(e) => handleStartRename(session, e)}
-                        title="Rename chat"
-                        aria-label={`Rename ${session.title}`}
-                        className="rounded p-1 text-white/45 transition-colors hover:bg-white/10 hover:text-white"
-                      >
-                        <IconCompose className="h-3.5 w-3.5" />
-                      </button>
-                    )}
                     <button
                       type="button"
-                      onClick={(e) => handleDeleteSession(session, e)}
-                      title="Delete chat"
-                      aria-label={`Delete ${session.title}`}
-                      className="rounded p-1 text-white/45 transition-colors hover:bg-red-500/15 hover:text-red-300"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setOpenSessionMenuId((prev) =>
+                          prev === session.id ? null : session.id,
+                        );
+                      }}
+                      title="Chat options"
+                      aria-label={`Options for ${session.title}`}
+                      aria-expanded={isMenuOpen}
+                      className="flex h-6 w-6 items-center justify-center rounded-md text-white/55 transition-colors hover:bg-white/10 hover:text-white"
                     >
-                      <IconTrash className="h-3.5 w-3.5" />
+                      <IconMore className="h-4 w-4" />
                     </button>
+
+                    {isMenuOpen && (
+                      <div
+                        role="menu"
+                        onClick={(e) => e.stopPropagation()}
+                        className="absolute top-full right-0 z-40 mt-1 w-36 overflow-hidden rounded-xl border border-white/10 bg-[#262626] p-1 shadow-xl shadow-black/60"
+                      >
+                        {!session.isLocal && (
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onClick={(e) => handleStartRename(session, e)}
+                            className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-normal text-[#ECECEC] transition-colors hover:bg-white/10"
+                          >
+                            <IconCompose className="h-3.5 w-3.5 text-white/70" />
+                            <span>Rename</span>
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={(e) =>
+                            handleRequestDeleteSession(session, e)
+                          }
+                          className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-normal text-red-400 transition-colors hover:bg-red-500/15 hover:text-red-300"
+                        >
+                          <IconTrash className="h-3.5 w-3.5" />
+                          <span>Delete</span>
+                        </button>
+                      </div>
+                    )}
                   </div>
                 )}
               </div>
@@ -994,6 +1101,57 @@ const Chat = () => {
         fallbackUser={user}
         onLogoutAll={handleLogoutAll}
       />
+
+      {deleteTargetSession && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-xs"
+          onClick={() => !deletingSession && setDeleteTargetSession(null)}
+        >
+          <div
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="delete-chat-title"
+            aria-describedby="delete-chat-desc"
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-sm rounded-2xl border border-white/10 bg-[#171717] p-5 text-[#ECECEC] shadow-2xl"
+          >
+            <h2
+              id="delete-chat-title"
+              className="text-base font-semibold text-white"
+            >
+              Delete chat?
+            </h2>
+            <p
+              id="delete-chat-desc"
+              className="mt-2 text-sm leading-relaxed text-white/65"
+            >
+              This will permanently delete{" "}
+              <span className="font-medium text-white">
+                {deleteTargetSession.title}
+              </span>{" "}
+              along with its messages and uploaded files.
+            </p>
+            <div className="mt-5 flex items-center justify-end gap-2.5">
+              <button
+                type="button"
+                disabled={deletingSession}
+                onClick={() => setDeleteTargetSession(null)}
+                className="rounded-lg border border-white/10 bg-[#212121] px-3.5 py-2 text-xs font-medium text-white/85 transition-colors hover:bg-white/10 disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={deletingSession}
+                onClick={handleConfirmDeleteSession}
+                className="rounded-lg bg-red-600 px-3.5 py-2 text-xs font-medium text-white transition-colors hover:bg-red-500 disabled:opacity-50"
+              >
+                {deletingSession ? "Deleting..." : "Delete"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
