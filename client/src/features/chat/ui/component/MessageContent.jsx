@@ -1,31 +1,178 @@
-import ReactMarkdown from 'react-markdown'
-import remarkGfm from 'remark-gfm'
+import { isValidElement, useState } from "react";
+import ReactMarkdown from "react-markdown";
+import rehypeHighlight from "rehype-highlight";
+import remarkGfm from "remark-gfm";
 
 const markdownClassName =
-  'text-[15px] leading-relaxed text-[#ECECEC] [&_p]:my-3 [&_ul]:my-3 [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:my-3 [&_ol]:list-decimal [&_ol]:pl-5 [&_li]:my-1 [&_a]:text-[#7EB6FF] [&_a]:underline [&_h1]:mt-4 [&_h1]:mb-2 [&_h1]:text-xl [&_h1]:font-semibold [&_h2]:mt-4 [&_h2]:mb-2 [&_h2]:text-lg [&_h2]:font-semibold [&_h3]:mt-3 [&_h3]:mb-2 [&_h3]:text-base [&_h3]:font-semibold [&_strong]:font-semibold [&_code]:rounded [&_code]:bg-white/10 [&_code]:px-1 [&_code]:text-[13px] [&_pre]:my-3 [&_pre]:overflow-x-auto [&_pre]:rounded-lg [&_pre]:bg-[#0D0D0D] [&_pre]:p-3 [&_pre_code]:bg-transparent [&_table]:my-3 [&_table]:w-full [&_table]:border-collapse [&_table]:text-sm [&_th]:border [&_th]:border-[#3A3A3A] [&_th]:px-3 [&_th]:py-2 [&_th]:text-left [&_td]:border [&_td]:border-[#3A3A3A] [&_td]:px-3 [&_td]:py-2'
+  "text-[15px] leading-7 text-[#ECECEC] [&_p]:my-3 [&_p:first-child]:mt-0 [&_p:last-child]:mb-0 [&_ul]:my-3 [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:my-3 [&_ol]:list-decimal [&_ol]:pl-5 [&_li]:my-1 [&_a]:text-[#7EB6FF] [&_a]:underline [&_h1]:mt-5 [&_h1]:mb-2 [&_h1]:text-xl [&_h1]:font-semibold [&_h2]:mt-4 [&_h2]:mb-2 [&_h2]:text-lg [&_h2]:font-semibold [&_h3]:mt-3 [&_h3]:mb-2 [&_h3]:text-base [&_h3]:font-semibold [&_strong]:font-semibold [&_blockquote]:my-3 [&_blockquote]:border-l-2 [&_blockquote]:border-white/20 [&_blockquote]:pl-4 [&_blockquote]:text-white/75 [&_table]:my-3 [&_table]:w-full [&_table]:border-collapse [&_table]:text-sm [&_th]:border [&_th]:border-white/15 [&_th]:bg-white/5 [&_th]:px-3 [&_th]:py-2 [&_th]:text-left [&_td]:border [&_td]:border-white/15 [&_td]:px-3 [&_td]:py-2";
+
+const LANGUAGE_LABELS = {
+  js: "JavaScript",
+  javascript: "JavaScript",
+  ts: "TypeScript",
+  typescript: "TypeScript",
+  jsx: "JSX",
+  tsx: "TSX",
+  py: "Python",
+  python: "Python",
+  html: "HTML",
+  css: "CSS",
+  json: "JSON",
+  bash: "Bash",
+  sh: "Shell",
+  sql: "SQL",
+  java: "Java",
+  cpp: "C++",
+  c: "C",
+  go: "Go",
+  rust: "Rust",
+  yaml: "YAML",
+  yml: "YAML",
+  md: "Markdown",
+  markdown: "Markdown",
+  plaintext: "Plain text",
+  text: "Plain text",
+};
+
+function formatLanguageLabel(className) {
+  const match = /language-([\w-]+)/.exec(className || "");
+  const raw = match?.[1]?.toLowerCase() || "text";
+  return LANGUAGE_LABELS[raw] || raw;
+}
+
+function extractText(node) {
+  if (typeof node === "string") return node;
+  if (Array.isArray(node)) return node.map(extractText).join("");
+  if (node?.props?.children) return extractText(node.props.children);
+  return "";
+}
+
+function CodeBlock({ className, children }) {
+  const [copied, setCopied] = useState(false);
+  const languageLabel = formatLanguageLabel(className);
+  const codeText = extractText(children).replace(/\n$/, "");
+
+  const handleCopy = async () => {
+    try {
+      await navigator.clipboard.writeText(codeText);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1800);
+    } catch {
+      // clipboard unavailable
+    }
+  };
+
+  return (
+    <div className="my-4 overflow-hidden rounded-2xl border border-white/[0.08] bg-[#262626]">
+      <div className="flex items-center justify-between border-b border-white/[0.06] bg-[#2C2C2C] px-4 py-2 text-xs text-white/70">
+        <span className="flex items-center gap-1.5 font-sans font-medium">
+          <svg
+            viewBox="0 0 24 24"
+            fill="none"
+            className="h-3.5 w-3.5 text-white/60"
+            aria-hidden="true"
+          >
+            <path
+              d="m8 9-3 3 3 3m8-6 3 3-3 3m-5 2 2-10"
+              stroke="currentColor"
+              strokeWidth="1.6"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
+          {languageLabel}
+        </span>
+        <button
+          type="button"
+          onClick={handleCopy}
+          className="inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-xs text-white/75 transition-colors hover:bg-white/10 hover:text-white"
+        >
+          {copied ? (
+            <>
+              <svg viewBox="0 0 24 24" fill="none" className="h-3.5 w-3.5">
+                <path
+                  d="M5 13l4 4L19 7"
+                  stroke="currentColor"
+                  strokeWidth="1.8"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+              Copied
+            </>
+          ) : (
+            <>
+              <svg viewBox="0 0 24 24" fill="none" className="h-3.5 w-3.5">
+                <rect
+                  x="9"
+                  y="9"
+                  width="11"
+                  height="11"
+                  rx="2"
+                  stroke="currentColor"
+                  strokeWidth="1.6"
+                />
+                <path
+                  d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"
+                  stroke="currentColor"
+                  strokeWidth="1.6"
+                />
+              </svg>
+              Copy
+            </>
+          )}
+        </button>
+      </div>
+      <pre className="overflow-x-auto p-4 font-mono text-[13.5px] leading-relaxed">
+        <code className={className}>{children}</code>
+      </pre>
+    </div>
+  );
+}
+
+const markdownComponents = {
+  pre({ children }) {
+    const codeProps = isValidElement(children) ? children.props : {};
+    return (
+      <CodeBlock className={codeProps.className}>
+        {codeProps.children ?? children}
+      </CodeBlock>
+    );
+  },
+  code({ className, children, ...props }) {
+    return (
+      <code
+        className={
+          className
+            ? className
+            : "rounded-md bg-white/12 px-1.5 py-0.5 text-[13px] text-[#ECECEC]"
+        }
+        {...props}
+      >
+        {children}
+      </code>
+    );
+  },
+};
 
 export default function MessageContent({ message }) {
-  if (message.author === 'ai') {
-    if (message.isStreaming) {
-      return (
-        <div className="whitespace-pre-wrap text-[15px] leading-relaxed text-[#ECECEC]">
-          {message.content}
-        </div>
-      )
-    }
-
+  if (message.author === "ai") {
     return (
       <div className={markdownClassName}>
-        <ReactMarkdown remarkPlugins={[remarkGfm]}>
+        <ReactMarkdown
+          remarkPlugins={[remarkGfm]}
+          rehypePlugins={[[rehypeHighlight, { detect: true }]]}
+          components={markdownComponents}
+        >
           {message.content}
         </ReactMarkdown>
       </div>
-    )
+    );
   }
 
   return (
-    <p className="whitespace-pre-wrap text-[15px] leading-relaxed">
+    <p className="whitespace-pre-wrap text-[15px] leading-relaxed text-[#F3F4F6]">
       {message.content}
     </p>
-  )
+  );
 }

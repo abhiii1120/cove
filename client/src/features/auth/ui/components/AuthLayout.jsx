@@ -1,18 +1,12 @@
 import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router";
+import CoveLogo from "@/shared/ui/icons/CoveLogo";
 
 function BrandMark({ withLabel = false, className = "" }) {
   return (
     <div className={`flex items-center gap-2.5 ${className}`}>
-      <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-accent/20">
-        <svg viewBox="0 0 24 24" fill="none" className="h-4 w-4 text-accent">
-          <path
-            d="M4 5h16a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H9l-4 4v-4H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1Z"
-            stroke="currentColor"
-            strokeWidth="1.6"
-            strokeLinejoin="round"
-          />
-        </svg>
+      <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-current/10 text-current">
+        <CoveLogo className="h-5 w-5" />
       </span>
       {withLabel && (
         <span className="text-sm font-medium tracking-tight text-ink">Cove</span>
@@ -62,16 +56,8 @@ function ChatPreviewMockup() {
   return (
     <div className="relative mt-20 max-w-sm -rotate-1 rounded-2xl border border-surface/10 bg-surface/4 p-4 shadow-2xl shadow-black/40 backdrop-blur-sm">
       <div className="flex items-center gap-2.5 border-b border-surface/10 pb-3">
-        <span className="flex h-7 w-7 items-center justify-center rounded-full bg-accent/20 text-accent">
-          <svg viewBox="0 0 24 24" fill="none" className="h-3.5 w-3.5">
-            <path
-              d="M12 3v2.2M12 18.8V21M4.6 4.6l1.6 1.6M17.8 17.8l1.6 1.6M3 12h2.2M18.8 12H21M4.6 19.4l1.6-1.6M17.8 6.2l1.6-1.6"
-              stroke="currentColor"
-              strokeWidth="1.6"
-              strokeLinecap="round"
-            />
-            <circle cx="12" cy="12" r="3.2" stroke="currentColor" strokeWidth="1.6" />
-          </svg>
+        <span className="flex h-7 w-7 items-center justify-center rounded-full bg-white/10 text-white">
+          <CoveLogo className="h-4 w-4" />
         </span>
         <div className="min-w-0">
           <p className="truncate text-[13px] font-medium text-surface/90">Cove</p>

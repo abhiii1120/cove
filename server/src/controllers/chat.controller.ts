@@ -1,12 +1,15 @@
 import type { Request, Response } from "express";
 import type { RequestMessage } from "../types/chat.js";
-import { getConversationTitle, getStream } from "../services/ai.service.js";
+import {
+  getConversationTitle,
+  streamAssistantResponse,
+} from "../services/ai.service.js";
 import unauthorizedError from "../utils/errors/unauthorized.js";
 import { conversationDao } from "../dao/conversation.dao.js";
 import { messageDao } from "../dao/message.dao.js";
+import { contextDao } from "../dao/context.dao.js";
 import notFound from "../utils/errors/notFound.js";
 import { toFriendlyAiError } from "../utils/errors/formatError.js";
-import { AIMessage, AIMessageChunk, ToolMessage, type HumanMessage } from "langchain";
 
 /**
  * @GET /api/vi/chat/conversations
@@ -93,13 +96,31 @@ export const chatController = async (
     throw new unauthorizedError("Unauthorized access");
   }
 
+  let titlePromise: Promise<string | null> | null = null;
+  const userMemoryPromise = contextDao
+    .readContextByUser({ userId: user.userId })
+    .catch(() => undefined);
+
   if (!conversationId) {
-    conversationTitle = await getConversationTitle({ message });
+    conversationTitle = message.trim().slice(0, 30) || "New Chat";
     const newConversation = await conversationDao.createConversation({
       userId: user.userId,
       title: conversationTitle,
     });
     conversationId = newConversation._id.toString();
+
+    titlePromise = getConversationTitle({ message })
+      .then(async (generatedTitle) => {
+        if (generatedTitle && generatedTitle !== conversationTitle) {
+          await conversationDao.updateTitle(conversationId!, generatedTitle);
+          return generatedTitle;
+        }
+        return null;
+      })
+      .catch((err) => {
+        console.error("Background title generation failed:", err);
+        return null;
+      });
   } else {
     const conversation = await conversationDao.findConversationByIdAndUser(
       conversationId,
@@ -116,53 +137,50 @@ export const chatController = async (
     author: "user",
     conversation: conversationId,
   });
-  const messages = await messageDao.findMessagesByConversation(conversationId)
 
-  const stream = await getStream({ messages, userId: user.userId });
+  const [messages, userMemory] = await Promise.all([
+    messageDao.findMessagesByConversation(conversationId),
+    userMemoryPromise,
+  ]);
 
   res.setHeader("Content-Type", "text/event-stream");
   res.setHeader("Cache-Control", "no-cache");
   res.setHeader("Connection", "keep-alive");
   res.setHeader("X-Conversation-Id", conversationId);
   res.setHeader("X-Conversation-Title", encodeURIComponent(conversationTitle));
-
-  let aiMessage: string = "";
+  res.flushHeaders?.();
 
   try {
-    for await (const [mode, data] of stream) {
-      if (mode === "messages") {
-        const [token] = data;
+    for await (const item of streamAssistantResponse({
+      messages,
+      userId: user.userId,
+      ...(userMemory ? { userMemory } : {}),
+    })) {
+      if (item.event === "token") {
+        res.write(`data: ${JSON.stringify(item.text)}\n\n`);
+      } else if (item.event === "persist_ai") {
+        await messageDao.createMessage({
+          content: item.content,
+          author: "ai",
+          conversation: conversationId,
+          toolCalls: item.toolCalls,
+        });
+      } else if (item.event === "persist_tool") {
+        await messageDao.createMessage({
+          content: item.content,
+          author: "tool",
+          conversation: conversationId,
+          toolCallId: item.toolCallId,
+        });
+      }
+    }
 
-        if (token.getType() === "ai") {
-          res.write(`data: ${JSON.stringify(token.text)}\n\n`);
-          aiMessage += token.text;
-        }
-      } else if (mode === "values") {
-        const currentStateMessages : (HumanMessage | AIMessage | ToolMessage)[] = data.messages;
-
-        const newMessage = currentStateMessages.at(-1);
-
-        if(newMessage instanceof AIMessageChunk){
-          await messageDao.createMessage({
-            content:newMessage.text || "no content",
-            author:'ai',
-            conversation:conversationId,
-            toolCalls: newMessage.tool_calls ? newMessage.tool_calls.map((call) => {
-              return {
-                arguments:call.args,
-                id:call.id ?? "",
-                name:call.name
-              }
-            }) : []
-          })
-        } else if (newMessage instanceof ToolMessage){
-          await messageDao.createMessage({
-            content:newMessage.text,
-            author:'tool',
-            conversation:conversationId,
-            toolCallId:newMessage.tool_call_id
-          })
-        }
+    if (titlePromise) {
+      const updatedTitle = await titlePromise;
+      if (updatedTitle) {
+        res.write(
+          `event: title\ndata: ${JSON.stringify({ conversationId, title: updatedTitle })}\n\n`,
+        );
       }
     }
   } catch (error) {

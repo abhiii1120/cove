@@ -1,14 +1,148 @@
-import { ChatMistralAI } from "@langchain/mistralai";
+import { ChatGoogleGenerativeAI } from "@langchain/google-genai";
 import { env } from "../config/env.js";
-import { AIMessage, createAgent, HumanMessage, ToolMessage } from "langchain";
+import {
+  AIMessage,
+  AIMessageChunk,
+  createAgent,
+  HumanMessage,
+  SystemMessage,
+  ToolMessage,
+} from "langchain";
+import type { BaseMessage } from "@langchain/core/messages";
 import z from "zod";
 import type { MongoMessage } from "../types/chat.js";
-import { getMemoryTool, updateMemoryTool,getWebResultTool } from "./ai/tool.js";
+import {
+  getMemoryTool,
+  updateMemoryTool,
+  getWebResultTool,
+} from "./ai/tool.js";
 import { toFriendlyAiError } from "../utils/errors/formatError.js";
 
-const smallModel = new ChatMistralAI({
-  model: "ministral-14b-2512",
-  apiKey: env.mistralapikey,
+const MAX_CONTEXT_MESSAGES = 20;
+
+const fastGeminiModel = new ChatGoogleGenerativeAI({
+  model: env.geminiModel,
+  apiKey: env.geminiApiKey,
+  thinkingConfig: { thinkingLevel: "LOW" },
+});
+
+const reasoningGeminiModel = new ChatGoogleGenerativeAI({
+  model: env.geminiModel,
+  apiKey: env.geminiApiKey,
+  thinkingConfig: { thinkingBudget: 1024 },
+});
+
+const agentTools = [getMemoryTool, updateMemoryTool, getWebResultTool];
+
+const fastAgent = createAgent({
+  model: fastGeminiModel,
+  tools: agentTools,
+});
+
+const reasoningAgent = createAgent({
+  model: reasoningGeminiModel,
+  tools: agentTools,
+});
+
+const REASONING_PATTERN =
+  /```|\b(debug|stack\s*trace|exception|algorithm|time\s*complexity|space\s*complexity|big\s*o|refactor|architecture|system\s*design|trade-?offs?|prove|proof|theorem|equation|calculate|calculus|probability|step\s*by\s*step|compare\s+and\s+contrast|analyze|optimiz(e|ation))\b/i;
+
+const TOOL_NEEDED_PATTERN =
+  /\b(latest|today|yesterday|tonight|this\s+week|this\s+month|this\s+year|current(ly)?|news|weather|forecast|price|stock|score|standings|who\s+won|release\s+date|2025|2026|2027|search(\s+the\s+web)?|look\s+up|find\s+online|trending|remember|my\s+name|my\s+goal|my\s+favorite|about\s+me|i\s+am|i'm|i\s+live|i\s+work|i\s+study|update\s+memory)\b/i;
+
+function needsDeepThinking(message: string): boolean {
+  return message.length > 350 || REASONING_PATTERN.test(message);
+}
+
+function needsAgentTools(message: string): boolean {
+  return TOOL_NEEDED_PATTERN.test(message);
+}
+
+function buildSystemPrompt(
+  userMemory: string | undefined,
+  includeToolRules: boolean,
+): string {
+  const memorySection =
+    userMemory && userMemory !== "No Context found for the user"
+      ? `User memory context: ${userMemory}`
+      : "";
+
+  const lines = [
+    "You are Cove, a helpful, concise AI assistant.",
+    ...(memorySection ? [memorySection] : []),
+  ];
+
+  if (includeToolRules) {
+    lines.push(
+      "Memory rules: Only call updateMemory when the user shares a new personal fact, preference, or long-term goal worth remembering. Only call getMemory if you need additional user context not already shown above.",
+      "Web search rules: Use getWebResult ONLY for real-time, live, or recent information (news, weather, live scores, prices, recent releases, post-cutoff events) or when explicitly asked to search the web. Answer general knowledge, coding concepts, casual chat, and recommendations directly without searching.",
+    );
+  }
+
+  lines.push(`Current Date: ${new Date().toISOString().split("T")[0]}`);
+  return lines.join("\n");
+}
+
+function trimRecentMessages(
+  messages: MongoMessage[],
+  includeToolMessages: boolean,
+): MongoMessage[] {
+  const filtered = includeToolMessages
+    ? messages
+    : messages.filter(
+        (m) =>
+          m.author === "user" ||
+          (m.author === "ai" &&
+            !(m.toolCalls?.length && m.content === "no content")),
+      );
+
+  const sliced = filtered.slice(-MAX_CONTEXT_MESSAGES);
+  const firstUserIdx = sliced.findIndex((m) => m.author === "user");
+  return firstUserIdx > 0 ? sliced.slice(firstUserIdx) : sliced;
+}
+
+function toLangChainMessages(
+  messages: MongoMessage[],
+  systemPrompt: string,
+): BaseMessage[] {
+  const converted: BaseMessage[] = [new SystemMessage(systemPrompt)];
+
+  for (const message of messages) {
+    if (message.author === "user") {
+      converted.push(new HumanMessage(message.content));
+    } else if (message.author === "ai") {
+      converted.push(
+        new AIMessage({
+          content: message.content,
+          ...(message.toolCalls?.length
+            ? {
+                tool_calls: message.toolCalls.map((toolCall) => ({
+                  name: toolCall.name || "",
+                  args: toolCall.arguments || {},
+                  id: toolCall.id || "",
+                })),
+              }
+            : {}),
+        }),
+      );
+    } else {
+      converted.push(
+        new ToolMessage({
+          content: message.content,
+          tool_call_id: message.toolCallId || "",
+        }),
+      );
+    }
+  }
+
+  return converted;
+}
+
+const titleSchema = z.object({
+  title: z
+    .string()
+    .max(30)
+    .describe("The title of the conversation, max 30 characters"),
 });
 
 export async function getConversationTitle({
@@ -16,23 +150,17 @@ export async function getConversationTitle({
 }: {
   message: string;
 }): Promise<string> {
-  const agent = createAgent({
-    model: smallModel,
-    responseFormat: z.object({
-      title: z
-        .string()
-        .max(30)
-        .describe("The title of the conversation,max 30 characters"),
-    }),
-    systemPrompt: `You are an assistant that generates a consise title for a conversation based on user's first message.`,
-  });
+  const structuredModel = fastGeminiModel.withStructuredOutput(titleSchema);
 
   try {
-    const response = await agent.invoke({
-      messages: [new HumanMessage(message)],
-    });
+    const response = await structuredModel.invoke([
+      new SystemMessage(
+        "You are an assistant that generates a concise title for a conversation based on the user's first message.",
+      ),
+      new HumanMessage(message),
+    ]);
 
-    const title = response.structuredResponse?.title?.trim();
+    const title = response?.title?.trim();
     return title || message.trim().slice(0, 30) || "New Chat";
   } catch (error) {
     console.error("Failed to generate conversation title:", error);
@@ -40,61 +168,124 @@ export async function getConversationTitle({
   }
 }
 
-export async function getStream({
+export type StreamEvent =
+  | { event: "token"; text: string }
+  | {
+      event: "persist_ai";
+      content: string;
+      toolCalls: {
+        id: string;
+        name: string;
+        arguments: Record<string, unknown>;
+      }[];
+    }
+  | { event: "persist_tool"; content: string; toolCallId: string };
+
+export async function* streamAssistantResponse({
   messages,
   userId,
+  userMemory,
 }: {
   messages: MongoMessage[];
   userId: string;
-}): Promise<ReadableStream> {
-  const agent = createAgent({
-    model: smallModel,
-    tools: [getMemoryTool, updateMemoryTool,getWebResultTool],
-    systemPrompt: `
-    Read the memory context to make the conversation more personlized.
-    Mandatory: Update the memory whenever you notice a fact that will be relevant for weeks/months and then respond to the user.
-    
-    Use the web search tool to look up infromation on the web when you don't know the answer to a question. Always use the web
-    search tool when you are unsure about an answer. If you find relevant information, use it to respond to the user.If you
-    don't find relevant information, respond with "I couldn't find any relevant information on that topic."
+  userMemory?: string;
+}): AsyncGenerator<StreamEvent> {
+  const lastUserMessage =
+    [...messages].reverse().find((m) => m.author === "user")?.content ?? "";
 
-    Current Date: ${new Date().toISOString().split("T")[0]}
-    `,
-  });
+  const deepThinking = needsDeepThinking(lastUserMessage);
+  const useAgent = deepThinking || needsAgentTools(lastUserMessage);
+  const systemPrompt = buildSystemPrompt(userMemory, useAgent);
 
-  try {
-    const stream = await agent.stream(
-      {
-        messages: messages.map((message) => {
-          if (message.author === "user") {
-            return new HumanMessage(message.content);
-          } else if(message.author === "ai"){
-            return new AIMessage({
-              content:message.content,
-              tool_calls:message.toolCalls?.map((toolCall) => ({
-                name: toolCall.name || "",
-                args: toolCall.arguments || {},
-                id: toolCall.id || ""
-              }))
-            });
-          } else {
-              return new ToolMessage({
-                content: message.content,
-                tool_call_id: message.toolCallId || "",
-              })
-          }
-        }),
-      },
-      {
-        streamMode: ["messages","values"],
-        configurable:{
-          userId:userId
+  if (!useAgent) {
+    const lcMessages = toLangChainMessages(
+      trimRecentMessages(messages, false),
+      systemPrompt,
+    );
+
+    let fullContent = "";
+    try {
+      const stream = await fastGeminiModel.stream(lcMessages);
+      for await (const chunk of stream) {
+        if (chunk.text) {
+          fullContent += chunk.text;
+          yield { event: "token", text: chunk.text };
         }
+      }
+    } catch (error) {
+      console.error("Failed during direct AI stream:", error);
+      throw toFriendlyAiError(error);
+    }
+
+    yield {
+      event: "persist_ai",
+      content: fullContent || "no content",
+      toolCalls: [],
+    };
+    return;
+  }
+
+  const agent = deepThinking ? reasoningAgent : fastAgent;
+  const lcMessages = toLangChainMessages(
+    trimRecentMessages(messages, true),
+    systemPrompt,
+  );
+
+  let stream;
+  try {
+    stream = await agent.stream(
+      { messages: lcMessages },
+      {
+        streamMode: ["messages", "values"],
+        configurable: { userId },
       },
     );
-    return stream;
   } catch (error) {
-    console.error("Failed to start AI stream:", error);
+    console.error("Failed to start AI agent stream:", error);
+    throw toFriendlyAiError(error);
+  }
+
+  try {
+    for await (const [mode, data] of stream) {
+      if (mode === "messages") {
+        const [token] = data;
+        if (token.getType() === "ai" && token.text) {
+          yield { event: "token", text: token.text };
+        }
+      } else if (mode === "values") {
+        const currentStateMessages = data.messages as (
+          | HumanMessage
+          | AIMessage
+          | ToolMessage
+        )[];
+        const newMessage = currentStateMessages.at(-1);
+
+        if (
+          newMessage instanceof AIMessageChunk ||
+          newMessage instanceof AIMessage
+        ) {
+          yield {
+            event: "persist_ai",
+            content: newMessage.text || "no content",
+            toolCalls: newMessage.tool_calls
+              ? newMessage.tool_calls.map((call) => ({
+                  arguments: call.args,
+                  id: call.id ?? "",
+                  name: call.name,
+                }))
+              : [],
+          };
+        } else if (newMessage instanceof ToolMessage) {
+          yield {
+            event: "persist_tool",
+            content: newMessage.text,
+            toolCallId: newMessage.tool_call_id,
+          };
+        }
+      }
+    }
+  } catch (error) {
+    console.error("Error during AI agent stream:", error);
     throw toFriendlyAiError(error);
   }
 }

@@ -22,6 +22,14 @@ class ConversationDao {
   async findConversationsByUser(user:string){
         return conversationModel.find({user}).sort({updatedAt:-1}).lean();
   }
+
+  async updateTitle(conversationId: string, title: string) {
+    return conversationModel.findByIdAndUpdate(
+      conversationId,
+      { $set: { title } },
+      { new: true },
+    );
+  }
 }
 
 export const conversationDao = new ConversationDao();

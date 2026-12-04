@@ -2,7 +2,9 @@ import { generateId, parseError } from "@/shared/utils/utils";
 import { createAsyncThunk } from "@reduxjs/toolkit";
 import { chatService } from "../service/chatService";
 import {
+  sessionTitleUpdated,
   streamChunkAppended,
+  streamOptimisticStarted,
   streamStarted,
   streamFinished,
 } from "./sessionSlice";
@@ -52,13 +54,34 @@ export const sendChatMessage = createAsyncThunk(
     { message, conversationId, localSessionId },
     { dispatch, rejectWithValue },
   ) => {
+    const now = new Date().toISOString();
     const userMessage = {
       id: generateId(),
       author: "user",
       content: message,
-      createdAt: new Date().toISOString(),
+      createdAt: now,
     };
     const aiMessageId = generateId();
+    const aiMessage = {
+      id: aiMessageId,
+      author: "ai",
+      content: "",
+      createdAt: now,
+      isStreaming: true,
+    };
+
+    const isTempSession = !conversationId && !localSessionId;
+    const optimisticSessionId = conversationId || localSessionId || generateId();
+
+    dispatch(
+      streamOptimisticStarted({
+        sessionId: optimisticSessionId,
+        title: message.trim().slice(0, 30) || "New chat",
+        userMessage,
+        aiMessage,
+        isTempSession,
+      }),
+    );
 
     try {
       await chatService.sendMessageStream(message, conversationId, {
@@ -69,21 +92,18 @@ export const sendChatMessage = createAsyncThunk(
           dispatch(
             streamStarted({
               conversationId: serverConversationId,
-              localSessionId,
+              optimisticSessionId,
               title,
-              userMessage,
-              aiMessage: {
-                id: aiMessageId,
-                author: "ai",
-                content: "",
-                createdAt: new Date().toISOString(),
-                isStreaming: true,
-              },
             }),
           );
         },
         onChunk: (text) => {
           dispatch(streamChunkAppended({ aiMessageId, text: String(text) }));
+        },
+        onTitle: ({ conversationId: targetId, title }) => {
+          if (targetId && title) {
+            dispatch(sessionTitleUpdated({ conversationId: targetId, title }));
+          }
         },
       });
 
@@ -93,7 +113,11 @@ export const sendChatMessage = createAsyncThunk(
         }),
       );
     } catch (error) {
-      return rejectWithValue(parseError(error));
+      return rejectWithValue({
+        message: parseError(error),
+        userMessageId: userMessage.id,
+        aiMessageId,
+      });
     }
   },
   {

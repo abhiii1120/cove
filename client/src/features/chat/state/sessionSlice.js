@@ -28,35 +28,54 @@ const sessionSlice = createSlice({
     setActiveSession(state, action) {
       state.activeSessionId = action.payload;
     },
-    streamStarted(state, action) {
-      const { conversationId, localSessionId, title, userMessage, aiMessage } =
+    streamOptimisticStarted(state, action) {
+      const { sessionId, title, userMessage, aiMessage, isTempSession } =
         action.payload;
-      const serverIndex = state.sessions.findIndex(
-        (index) => index.id === conversationId,
-      );
-      const localIndex = localSessionId
-        ? state.sessions.findIndex((index) => index.id === localSessionId)
-        : -1;
+      const existing = state.sessions.find((item) => item.id === sessionId);
 
-      if (serverIndex >= 0) {
-        state.sessions[serverIndex].messages = [
-          ...(state.sessions[serverIndex].messages || []),
+      if (existing) {
+        existing.messages = [
+          ...(existing.messages || []),
           userMessage,
           aiMessage,
         ];
-        state.sessions[serverIndex].updatedAt = aiMessage.createdAt;
+        existing.updatedAt = aiMessage.createdAt;
       } else {
-        const conversation = {
-          id: conversationId,
-          title,
+        state.sessions.unshift({
+          id: sessionId,
+          title: title || "New chat",
           createdAt: userMessage.createdAt,
           updatedAt: aiMessage.createdAt,
           messages: [userMessage, aiMessage],
-        };
-        if (localIndex >= 0) {
-          state.sessions[localIndex] = conversation;
-        } else {
-          state.sessions.unshift(conversation);
+          isLocal: true,
+          isTempSession: Boolean(isTempSession),
+        });
+      }
+
+      state.activeSessionId = sessionId;
+      state.detailStatus[sessionId] = "succeeded";
+    },
+    streamStarted(state, action) {
+      const { conversationId, optimisticSessionId, title } = action.payload;
+      const serverSession = state.sessions.find(
+        (item) => item.id === conversationId,
+      );
+
+      if (serverSession) {
+        serverSession.title = title || serverSession.title;
+        serverSession.isLocal = false;
+        delete serverSession.isTempSession;
+      } else if (optimisticSessionId) {
+        const optIndex = state.sessions.findIndex(
+          (item) => item.id === optimisticSessionId,
+        );
+        if (optIndex >= 0) {
+          const optSession = state.sessions[optIndex];
+          optSession.id = conversationId;
+          optSession.title = title || optSession.title;
+          optSession.isLocal = false;
+          delete optSession.isTempSession;
+          delete state.detailStatus[optimisticSessionId];
         }
       }
 
@@ -80,6 +99,13 @@ const sessionSlice = createSlice({
     },
     clearChatError(state) {
       state.error = null;
+    },
+    sessionTitleUpdated(state, action) {
+      const { conversationId, title } = action.payload;
+      const session = state.sessions.find((item) => item.id === conversationId);
+      if (session && title) {
+        session.title = title;
+      }
     },
     streamFinished(state, action) {
       const { aiMessageId } = action.payload;
@@ -146,16 +172,42 @@ const sessionSlice = createSlice({
       })
       .addCase(sendChatMessage.rejected, (state, action) => {
         state.sendStatus = "failed";
-        state.error = action.payload || action.error.message;
+        state.error =
+          action.payload?.message ||
+          (typeof action.payload === "string"
+            ? action.payload
+            : action.error.message);
+
+        const failedAiId = action.payload?.aiMessageId;
+        const failedUserId = action.payload?.userMessageId;
         const session = state.sessions.find(
           (item) => item.id === state.activeSessionId,
         );
+
         if (session?.messages) {
+          const aiMsg = session.messages.find((m) =>
+            failedAiId ? m.id === failedAiId : m.isStreaming,
+          );
+          const hadNoAiContent = aiMsg && aiMsg.content === "";
+
           session.messages = session.messages
             .map((msg) =>
               msg.isStreaming ? { ...msg, isStreaming: false } : msg,
             )
-            .filter((msg) => !(msg.author === "ai" && msg.content === ""));
+            .filter((msg) => {
+              if (msg.author === "ai" && msg.content === "") return false;
+              if (hadNoAiContent && failedUserId && msg.id === failedUserId) {
+                return false;
+              }
+              return true;
+            });
+
+          if (session.isTempSession && session.messages.length === 0) {
+            state.sessions = state.sessions.filter(
+              (item) => item.id !== session.id,
+            );
+            state.activeSessionId = null;
+          }
         }
       });
   },
@@ -165,10 +217,12 @@ export const {
   setSessions,
   createLocalSession,
   setActiveSession,
+  streamOptimisticStarted,
   streamStarted,
   streamChunkAppended,
   clearSessions,
   clearChatError,
+  sessionTitleUpdated,
   streamFinished,
 } = sessionSlice.actions;
 
