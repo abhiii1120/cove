@@ -3,7 +3,11 @@ import { useEffect, useMemo } from "react";
 import { useDispatch, useSelector } from "react-redux";
 import { useNavigate } from "react-router";
 import { fetchConversation, fetchConversations, sendChatMessage } from "../state/sessionThunk";
-import { createLocalSession, setActiveSession } from "../state/sessionSlice";
+import {
+  clearChatError,
+  createLocalSession,
+  setActiveSession,
+} from "../state/sessionSlice";
 import { generateId } from "@/shared/utils/utils";
 
 export let useChat = () => {
@@ -60,6 +64,10 @@ export let useChat = () => {
       }),
     ).unwrap();
 
+  const clearError = () => {
+    dispatch(clearChatError());
+  };
+
   return {
     handleLogout,
     activeSession,
@@ -68,6 +76,7 @@ export let useChat = () => {
     sendStatus,
     activeSessionStatus : activeSessionId ? detailStatus[activeSessionId]:null,
     error,
+    clearError,
     createSession,
     setActive,
     sendMessage,

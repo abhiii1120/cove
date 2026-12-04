@@ -11,4 +11,8 @@ export type AppEnv = {
     tvlyApiKey:string,
     langsmithapikey:string,
     cookieSecure:boolean,
+    googleClientId:string,
+    googleClientSecret:string,
+    googleCallbackUrl:string,
+    clientUrl:string,
 }

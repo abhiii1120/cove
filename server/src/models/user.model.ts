@@ -17,7 +17,21 @@ const userSchema = new Schema(
     },
     passwordHash: {
       type: String,
-      required: true,
+      required: false,
+      default: null,
+    },
+    googleId: {
+      type: String,
+      default: undefined,
+    },
+    authProvider: {
+      type: String,
+      enum: ["local", "google"],
+      default: "local",
+    },
+    avatar: {
+      type: String,
+      default: null,
     },
     resetPasswordTokenHash: {
       type: String,
@@ -30,6 +44,14 @@ const userSchema = new Schema(
   },
   {
     timestamps: true,
+  },
+);
+
+userSchema.index(
+  { googleId: 1 },
+  {
+    unique: true,
+    partialFilterExpression: { googleId: { $type: "string" } },
   },
 );
 

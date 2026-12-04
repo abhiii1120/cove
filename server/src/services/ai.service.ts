@@ -4,6 +4,7 @@ import { AIMessage, createAgent, HumanMessage, ToolMessage } from "langchain";
 import z from "zod";
 import type { MongoMessage } from "../types/chat.js";
 import { getMemoryTool, updateMemoryTool,getWebResultTool } from "./ai/tool.js";
+import { toFriendlyAiError } from "../utils/errors/formatError.js";
 
 const smallModel = new ChatMistralAI({
   model: "ministral-14b-2512",
@@ -26,11 +27,17 @@ export async function getConversationTitle({
     systemPrompt: `You are an assistant that generates a consise title for a conversation based on user's first message.`,
   });
 
-  const response = await agent.invoke({
-    messages: [new HumanMessage(message)],
-  });
+  try {
+    const response = await agent.invoke({
+      messages: [new HumanMessage(message)],
+    });
 
-  return response.structuredResponse.title;
+    const title = response.structuredResponse?.title?.trim();
+    return title || message.trim().slice(0, 30) || "New Chat";
+  } catch (error) {
+    console.error("Failed to generate conversation title:", error);
+    throw toFriendlyAiError(error);
+  }
 }
 
 export async function getStream({
@@ -55,34 +62,39 @@ export async function getStream({
     `,
   });
 
-  const stream = await agent.stream(
-    {
-      messages: messages.map((message) => {
-        if (message.author === "user") {
-          return new HumanMessage(message.content);
-        } else if(message.author === "ai"){
-          return new AIMessage({
-            content:message.content,
-            tool_calls:message.toolCalls?.map((toolCall) => ({
-              name: toolCall.name || "",
-              args: toolCall.arguments || {},
-              id: toolCall.id || ""
-            }))
-          });
-        } else {
-            return new ToolMessage({
-              content: message.content,
-              tool_call_id: message.toolCallId || "",
-            })
+  try {
+    const stream = await agent.stream(
+      {
+        messages: messages.map((message) => {
+          if (message.author === "user") {
+            return new HumanMessage(message.content);
+          } else if(message.author === "ai"){
+            return new AIMessage({
+              content:message.content,
+              tool_calls:message.toolCalls?.map((toolCall) => ({
+                name: toolCall.name || "",
+                args: toolCall.arguments || {},
+                id: toolCall.id || ""
+              }))
+            });
+          } else {
+              return new ToolMessage({
+                content: message.content,
+                tool_call_id: message.toolCallId || "",
+              })
+          }
+        }),
+      },
+      {
+        streamMode: ["messages","values"],
+        configurable:{
+          userId:userId
         }
-      }),
-    },
-    {
-      streamMode: ["messages","values"],
-      configurable:{
-        userId:userId
-      }
-    },
-  );
-  return stream;
+      },
+    );
+    return stream;
+  } catch (error) {
+    console.error("Failed to start AI stream:", error);
+    throw toFriendlyAiError(error);
+  }
 }

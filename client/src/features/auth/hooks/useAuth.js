@@ -1,7 +1,12 @@
+import { useEffect } from "react";
 import { useForm } from "react-hook-form";
 import { useDispatch, useSelector } from "react-redux";
 import { useNavigate } from "react-router";
-import { register as registerThunk, login as loginThunk } from "../state/authSlice";
+import {
+  clearAuthError,
+  register as registerThunk,
+  login as loginThunk,
+} from "../state/authSlice";
 
 export let useAuth = () => {
   let navigate = useNavigate();
@@ -12,6 +17,12 @@ export let useAuth = () => {
     formState: { errors },
   } = useForm();
   const {loading,error} = useSelector((state) => state.auth);
+
+  useEffect(() => {
+    return () => {
+      dispatch(clearAuthError());
+    };
+  }, [dispatch]);
 
   const onRegisterSubmit = async (data) => {
     const result = await dispatch(registerThunk(data));
