@@ -22,17 +22,106 @@ import { toFriendlyAiError } from "../utils/errors/formatError.js";
 
 const MAX_CONTEXT_MESSAGES = 20;
 
-const fastGeminiModel = new ChatGoogleGenerativeAI({
-  model: env.geminiModel,
-  apiKey: env.geminiApiKey,
-  thinkingConfig: { thinkingLevel: "LOW" },
-});
+const STREAM_RETRY_PATTERN =
+  /failed to parse stream|error parsing json response|error reading from the stream|empty ai response/i;
 
-const reasoningGeminiModel = new ChatGoogleGenerativeAI({
-  model: env.geminiModel,
-  apiKey: env.geminiApiKey,
-  thinkingConfig: { thinkingBudget: 1024 },
-});
+type GenerativeStreamResult = {
+  stream: AsyncIterable<unknown>;
+  response?: Promise<unknown>;
+};
+
+type GenerativeStreamClient = {
+  generateContentStream: (
+    ...args: unknown[]
+  ) => Promise<GenerativeStreamResult>;
+  generateContent?: (...args: unknown[]) => Promise<{ response?: unknown }>;
+};
+
+/**
+ * `@google/generative-ai` tees the HTTP stream into `stream` and `response`,
+ * while `@langchain/google-genai` only awaits `stream`. Attach a catch handler
+ * to `response` so stream parse/abort errors never become unhandled rejections
+ * that crash the Node process, and fall back once to non-streaming JSON
+ * (`generateContent`) if SSE parsing fails before any chunk is received.
+ */
+function guardGeminiModelStream(
+  model: ChatGoogleGenerativeAI,
+): ChatGoogleGenerativeAI {
+  const internal = model as unknown as { client?: GenerativeStreamClient };
+  const client = internal.client;
+  if (!client || typeof client.generateContentStream !== "function") {
+    return model;
+  }
+
+  const originalGenerateContentStream = client.generateContentStream.bind(client);
+  const originalGenerateContent =
+    typeof client.generateContent === "function"
+      ? client.generateContent.bind(client)
+      : undefined;
+
+  client.generateContentStream = async (...args: unknown[]) => {
+    const result = await originalGenerateContentStream(...args);
+    result?.response?.catch(() => undefined);
+
+    if (!result?.stream || !originalGenerateContent) {
+      return result;
+    }
+
+    const requestSignal = (args[1] as { signal?: AbortSignal } | undefined)
+      ?.signal;
+
+    const safeStream = (async function* () {
+      let chunksYielded = 0;
+      try {
+        for await (const chunk of result.stream) {
+          chunksYielded += 1;
+          yield chunk;
+        }
+      } catch (error) {
+        const rawMessage =
+          error instanceof Error ? error.message : String(error);
+        const canFallback =
+          chunksYielded === 0 &&
+          !requestSignal?.aborted &&
+          STREAM_RETRY_PATTERN.test(rawMessage);
+
+        if (!canFallback) {
+          throw error;
+        }
+
+        console.warn(
+          `Gemini SSE stream failed before first chunk (${rawMessage}); falling back to non-streaming generateContent.`,
+        );
+        const fallback = await originalGenerateContent(...args);
+        if (fallback?.response) {
+          yield fallback.response;
+        }
+      }
+    })();
+
+    return {
+      stream: safeStream,
+      response: result.response,
+    };
+  };
+  return model;
+}
+
+const fastGeminiModel = guardGeminiModelStream(
+  new ChatGoogleGenerativeAI({
+    model: env.geminiModel,
+    apiKey: env.geminiApiKey,
+    thinkingConfig: { thinkingLevel: "LOW" },
+  }),
+);
+
+const reasoningGeminiModel = guardGeminiModelStream(
+  new ChatGoogleGenerativeAI({
+    model: env.geminiModel,
+    apiKey: env.geminiApiKey,
+    thinkingConfig: { thinkingBudget: 1024 },
+  }),
+);
 
 const agentTools = [
   getMemoryTool,
@@ -262,34 +351,59 @@ export async function* streamAssistantResponse({
     );
 
     let fullContent = "";
-    try {
-      const stream = await fastGeminiModel.stream(lcMessages);
-      for await (const chunk of stream) {
-        if (signal?.aborted) break;
-        if (chunk.text) {
-          fullContent += chunk.text;
-          yield { event: "token", text: chunk.text };
+    const maxAttempts = 2;
+
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      try {
+        const stream = await fastGeminiModel.stream(lcMessages);
+        for await (const chunk of stream) {
+          if (signal?.aborted) break;
+          if (chunk.text) {
+            fullContent += chunk.text;
+            yield { event: "token", text: chunk.text };
+          }
         }
-      }
-    } catch (error) {
-      if (signal?.aborted || (error instanceof Error && error.name === "AbortError")) {
-        if (fullContent) {
-          yield {
-            event: "persist_ai",
-            content: fullContent,
-            toolCalls: [],
-          };
+
+        if (!fullContent && !signal?.aborted) {
+          throw new Error("Empty AI response");
         }
-        return;
+        break;
+      } catch (error) {
+        if (
+          signal?.aborted ||
+          (error instanceof Error && error.name === "AbortError")
+        ) {
+          if (fullContent) {
+            yield {
+              event: "persist_ai",
+              content: fullContent,
+              toolCalls: [],
+            };
+          }
+          return;
+        }
+
+        const rawMessage = error instanceof Error ? error.message : String(error);
+        const canRetry =
+          attempt < maxAttempts &&
+          !fullContent &&
+          STREAM_RETRY_PATTERN.test(rawMessage);
+        if (canRetry) {
+          console.warn(
+            `Retrying direct AI stream after transient error (attempt ${attempt}): ${rawMessage}`,
+          );
+          continue;
+        }
+
+        console.error("Failed during direct AI stream:", error);
+        throw toFriendlyAiError(error);
       }
-      console.error("Failed during direct AI stream:", error);
-      throw toFriendlyAiError(error);
     }
 
-    if (fullContent || !signal?.aborted) {
+    if (fullContent) {
       yield {
         event: "persist_ai",
-        content: fullContent || "no content",
+        content: fullContent,
         toolCalls: [],
       };
     }

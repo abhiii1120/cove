@@ -79,6 +79,18 @@ export function toFriendlyAiError(error: unknown): ApiError {
     );
   }
 
+  if (
+    /failed to parse stream|error parsing json response|error reading from the stream|empty ai response/i.test(
+      rawMessage,
+    )
+  ) {
+    return new ApiError(
+      "The AI response stream was interrupted. Please try again.",
+      rawMessage,
+      StatusCodes.BAD_GATEWAY,
+    );
+  }
+
   if (status && status >= 500) {
     return new ApiError(
       "The AI service is temporarily unavailable. Please try again shortly.",
