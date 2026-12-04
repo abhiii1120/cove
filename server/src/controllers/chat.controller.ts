@@ -133,7 +133,7 @@ export const chatController = async (
       if (mode === "messages") {
         const [token] = data;
 
-        if (token.getType() === "ai") {
+        if (token.getType() === "ai" && token.text) {
           res.write(`data: ${JSON.stringify(token.text)}\n\n`);
           aiMessage += token.text;
         }
@@ -142,7 +142,7 @@ export const chatController = async (
 
         const newMessage = currentStateMessages.at(-1);
 
-        if(newMessage instanceof AIMessageChunk){
+        if(newMessage instanceof AIMessageChunk || newMessage instanceof AIMessage){
           await messageDao.createMessage({
             content:newMessage.text || "no content",
             author:'ai',

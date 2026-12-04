@@ -33,7 +33,7 @@
   },
   "dependencies": {
     "@langchain/core": "^1.2.14",
-    "@langchain/mistralai": "^1.2.0",
+    "@langchain/google-genai": "^2.3.8",
     "@tavily/core": "^0.7.14",
     "bcrypt": "^6.0.0",
     "cookie-parser": "^1.4.7",

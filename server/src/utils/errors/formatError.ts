@@ -41,7 +41,10 @@ export function toFriendlyAiError(error: unknown): ApiError {
     );
   }
 
-  if (status === 429 || /rate limit|too many requests|quota/i.test(rawMessage)) {
+  if (
+    status === 429 ||
+    /rate limit|too many requests|quota|resource_exhausted/i.test(rawMessage)
+  ) {
     return new ApiError(
       "AI service rate limit reached. Please wait a moment and try again.",
       rawMessage,

@@ -17,7 +17,8 @@ export const env: AppEnv = {
   accessTokenTtl: process.env.ACCESS_TOKEN_TTL ?? "15m",
   refreshTokenTtl: process.env.REFRESH_TOKEN_TTL ?? "7d",
   refreshCookieName: process.env.REFRESH_COOKIE_NAME ?? "refreshToken",
-  mistralapikey: required("MISTRAL_API_KEY"),
+  geminiApiKey: required("GEMINI_API_KEY"),
+  geminiModel: process.env.GEMINI_MODEL ?? "gemini-3.5-flash-lite",
   tvlyApiKey: required("TVLY_API_KEY"),
   langsmithapikey: required("LANGSMITH_API_KEY"),
   cookieSecure: process.env.COOKIE_SECURE

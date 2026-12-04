@@ -1,6 +1,6 @@
 # Cove — Full-Stack AI Chat Assistant
 
-An intelligent, full-stack conversational AI platform built with **React 19**, **Express 5**, **TypeScript**, **LangChain**, and **Mistral AI**. Featuring real-time response streaming, autonomous agent tool calling (long-term memory & live web search), enterprise-grade dual-token authentication, and a sleek dark-themed UI.
+An intelligent, full-stack conversational AI platform built with **React 19**, **Express 5**, **TypeScript**, **LangChain**, and **Google Gemini**. Featuring real-time response streaming, autonomous agent tool calling (long-term memory & live web search), enterprise-grade dual-token authentication, and a sleek dark-themed UI.
 
 ---
 
@@ -31,7 +31,7 @@ An intelligent, full-stack conversational AI platform built with **React 19**, *
 ## 🌟 Overview
 
 **Cove** provides a complete end-to-end ChatGPT-like conversational experience powered by:
-- **Mistral AI (`ministral-14b-2512`)** via LangChain.
+- **Google Gemini (`gemini-3.5-flash-lite`)** via LangChain (`@langchain/google-genai`).
 - **Autonomous Agent Tools**: The assistant can search the live web using Tavily Search API and store persistent long-term memory about the user across conversations.
 - **Streaming Responses**: Token-by-token Server-Sent Events (SSE) streaming for fast, interactive chat responses.
 - **Robust Session Security**: Dual-token JWT authentication (in-memory access token + HTTP-only cookie refresh token with database-backed token rotation).
@@ -86,7 +86,7 @@ An intelligent, full-stack conversational AI platform built with **React 19**, *
 | **Express 5** | High-performance, scalable web server framework |
 | **MongoDB & Mongoose** | Document database for users, sessions, conversations, and memory |
 | **LangChain** | Agent workflow orchestration, tool calling, and streaming |
-| **Mistral AI** | Large language model provider (`ministral-14b-2512`) |
+| **Google Gemini** | Large language model provider (`gemini-3.5-flash-lite`) |
 | **Tavily AI** | Real-time web search API for LLM agents |
 | **JSON Web Tokens & Bcrypt** | Secure password hashing and cryptographic token signing |
 | **Zod & Express Validator** | Request payload validation and schema enforcement |
@@ -123,7 +123,7 @@ An intelligent, full-stack conversational AI platform built with **React 19**, *
                 v                                                 v
    +-------------------------+                       +-------------------------+
    |   MongoDB & Mongoose    |                       |   LangChain AI Agent    |
-   | - Users & Passwords     |                       | - Mistral AI LLM        |
+   | - Users & Passwords     |                       | - Google Gemini LLM       |
    | - Refresh Sessions      |                       | - Memory Context Tool   |
    | - Conversations & Chats |                       | - Tavily Web Search     |
    | - User Long-term Memory |                       | - LangSmith Observability|
@@ -169,7 +169,7 @@ chatgpt/
 │   │   ├── routes/                       # Express routes (auth.routes.ts, chat.routes.ts)
 │   │   ├── services/
 │   │   │   ├── ai/                       # AI Agent tools (Memory & Web Search)
-│   │   │   └── ai.service.ts             # Mistral AI agent & streaming pipeline
+│   │   │   └── ai.service.ts             # Google Gemini agent & streaming pipeline
 │   │   ├── utils/                        # Crypto, JWT sign/verify, Custom errors
 │   │   ├── validations/                  # Express-validator schemas
 │   │   └── server.ts                     # Server entry point
@@ -229,7 +229,8 @@ REFRESH_COOKIE_NAME=refreshToken
 COOKIE_SECURE=false
 
 # AI Services & Tooling
-MISTRAL_API_KEY=your_mistral_api_key
+GEMINI_API_KEY=your_gemini_api_key
+GEMINI_MODEL=gemini-3.5-flash-lite
 TVLY_API_KEY=your_tavily_search_api_key
 LANGSMITH_API_KEY=your_langsmith_api_key
 ```
@@ -241,7 +242,7 @@ LANGSMITH_API_KEY=your_langsmith_api_key
 ### Prerequisites
 - [Node.js](https://nodejs.org/) (v20 or v22 recommended)
 - [MongoDB](https://www.mongodb.com/) (local instance or MongoDB Atlas)
-- API keys for [Mistral AI](https://console.mistral.ai/) and [Tavily](https://tavily.com/)
+- API keys for [Google AI Studio (Gemini)](https://aistudio.google.com/) and [Tavily](https://tavily.com/)
 
 ---
 
@@ -300,7 +301,7 @@ docker run -p 5000:5000 \
   -e MONGODB_URI="mongodb+srv://..." \
   -e JWT_ACCESS_SECRET="your_secret" \
   -e JWT_REFRESH_SECRET="your_secret" \
-  -e MISTRAL_API_KEY="your_mistral_key" \
+  -e GEMINI_API_KEY="your_gemini_key" \
   -e TVLY_API_KEY="your_tavily_key" \
   -e LANGSMITH_API_KEY="your_langsmith_key" \
   cove-chatgpt
@@ -340,7 +341,7 @@ This project is deployed to **Amazon Web Services (AWS)** using a scalable conta
                                     │
                      ┌──────────────┴──────────────┐
                      ▼                             ▼
-         [ MongoDB Atlas Database ]     [ Mistral & Tavily APIs ]
+         [ MongoDB Atlas Database ]     [ Gemini & Tavily APIs ]
 ```
 
 ### AWS Services Used
