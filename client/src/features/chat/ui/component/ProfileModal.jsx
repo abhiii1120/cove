@@ -213,7 +213,7 @@ export default function ProfileModal({
       className="fixed inset-0 z-50 flex h-screen w-full bg-[#0D0D0D] text-[#ECECEC]"
     >
       {/* Left Settings Sidebar (matches ChatSidebar) */}
-      <aside className="hidden w-64 shrink-0 flex-col border-r border-white/[0.08] bg-[#171717] md:flex">
+      <aside className="hidden w-64 shrink-0 flex-col border-r border-white/8 bg-[#171717] md:flex">
         <div className="flex items-center justify-between px-3 pt-3 pb-2">
           <button
             type="button"
@@ -265,7 +265,7 @@ export default function ProfileModal({
           </button>
         </nav>
 
-        <div className="border-t border-white/[0.08] p-3">
+        <div className="border-t border-white/8 p-3">
           <div className="flex items-center gap-2.5 rounded-lg px-1 py-1.5">
             <span className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-full bg-[#2F2F2F] text-xs font-semibold text-white">
               {displayUser?.avatar ? (
@@ -293,7 +293,7 @@ export default function ProfileModal({
 
       {/* Main Content Area (matches Chat.jsx main panel) */}
       <div className="flex min-w-0 flex-1 flex-col bg-[#0D0D0D]">
-        <header className="flex h-12 shrink-0 items-center justify-between border-b border-white/[0.06] px-4 sm:px-6">
+        <header className="flex h-12 shrink-0 items-center justify-between border-b border-white/6 px-4 sm:px-6">
           <div className="flex items-center gap-3">
             <button
               type="button"
@@ -324,7 +324,7 @@ export default function ProfileModal({
         </header>
 
         {/* Mobile tabs */}
-        <div className="flex gap-1 border-b border-white/[0.08] px-4 pt-2 md:hidden">
+        <div className="flex gap-1 border-b border-white/8 px-4 pt-2 md:hidden">
           <button
             type="button"
             onClick={() => setActiveTab("account")}
@@ -360,7 +360,7 @@ export default function ProfileModal({
             {activeTab === "account" ? (
               <>
                 {/* Account summary */}
-                <div className="flex items-center gap-4 rounded-2xl border border-white/[0.08] bg-[#171717] p-5">
+                <div className="flex items-center gap-4 rounded-2xl border border-white/8 bg-[#171717] p-5">
                   <span className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-full bg-[#2F2F2F] text-base font-semibold text-white">
                     {displayUser?.avatar ? (
                       <img
@@ -421,7 +421,7 @@ export default function ProfileModal({
                       {sessions.map((session) => (
                         <div
                           key={session.id}
-                          className="flex items-center justify-between gap-3 rounded-xl border border-white/[0.08] bg-[#171717] px-4 py-3"
+                          className="flex items-center justify-between gap-3 rounded-xl border border-white/8 bg-[#171717] px-4 py-3"
                         >
                           <div className="min-w-0">
                             <div className="flex items-center gap-2">
@@ -569,7 +569,7 @@ export default function ProfileModal({
                     {facts.map((fact) => (
                       <div
                         key={fact.id}
-                        className="flex items-start justify-between gap-3 rounded-xl border border-white/[0.08] bg-[#171717] px-4 py-3"
+                        className="flex items-start justify-between gap-3 rounded-xl border border-white/8 bg-[#171717] px-4 py-3"
                       >
                         <div className="min-w-0 flex-1">
                           <span className="mb-1 inline-block rounded-full border border-white/10 bg-white/5 px-2.5 py-0.5 text-[11px] capitalize text-white/60">

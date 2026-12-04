@@ -101,7 +101,7 @@ export default function ChatSidebar({
       )}
 
       <aside
-        className={`fixed z-30 flex h-full w-64 shrink-0 flex-col border-r border-white/[0.08] bg-[#171717]
+        className={`fixed z-30 flex h-full w-64 shrink-0 flex-col border-r border-white/8 bg-[#171717]
           transition-all duration-200 md:static
           ${mobileOpen ? "translate-x-0" : "-translate-x-full md:translate-x-0"}
           ${desktopOpen ? "md:w-64" : "md:w-0 md:overflow-hidden md:border-r-0"}`}
@@ -147,7 +147,7 @@ export default function ChatSidebar({
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search chats"
               aria-label="Search conversations"
-              className="w-full rounded-lg border border-white/[0.06] bg-[#212121]/70 py-1.5 pr-7 pl-8 text-xs text-[#ECECEC] placeholder-white/35 outline-none transition-colors focus:border-white/20 focus:bg-[#212121]"
+              className="w-full rounded-lg border border-white/6 bg-[#212121]/70 py-1.5 pr-7 pl-8 text-xs text-[#ECECEC] placeholder-white/35 outline-none transition-colors focus:border-white/20 focus:bg-[#212121]"
             />
             {searchQuery && (
               <button
@@ -287,7 +287,7 @@ export default function ChatSidebar({
           )}
         </nav>
 
-        <div className="relative border-t border-white/[0.08] p-2">
+        <div className="relative border-t border-white/8 p-2">
           {menuOpen && (
             <div className="absolute right-2 bottom-full left-2 mb-2 overflow-hidden rounded-xl border border-white/10 bg-[#262626] p-1 shadow-xl shadow-black/50">
               <button

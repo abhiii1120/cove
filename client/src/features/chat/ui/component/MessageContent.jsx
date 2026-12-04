@@ -63,8 +63,8 @@ function CodeBlock({ className, children }) {
   };
 
   return (
-    <div className="my-4 overflow-hidden rounded-2xl border border-white/[0.08] bg-[#262626]">
-      <div className="flex items-center justify-between border-b border-white/[0.06] bg-[#2C2C2C] px-4 py-2 text-xs text-white/70">
+    <div className="my-4 overflow-hidden rounded-2xl border border-white/8 bg-[#262626]">
+      <div className="flex items-center justify-between border-b border-white/6 bg-[#2C2C2C] px-4 py-2 text-xs text-white/70">
         <span className="flex items-center gap-1.5 font-sans font-medium">
           <svg
             viewBox="0 0 24 24"
@@ -161,7 +161,7 @@ function SourceCitations({ sources }) {
   if (!sources?.length) return null;
 
   return (
-    <div className="mt-3 border-t border-white/[0.06] pt-2.5">
+    <div className="mt-3 border-t border-white/6 pt-2.5">
       <div className="flex flex-wrap items-center gap-1.5">
         <span className="mr-1 text-xs font-medium text-white/45">Sources:</span>
         {sources.map((src, idx) => {
@@ -190,7 +190,7 @@ function SourceCitations({ sources }) {
       </div>
 
       {expandedIndex !== null && sources[expandedIndex] && (
-        <div className="mt-2 rounded-xl border border-white/[0.08] bg-[#171717] p-3 text-xs leading-relaxed text-white/75">
+        <div className="mt-2 rounded-xl border border-white/8 bg-[#171717] p-3 text-xs leading-relaxed text-white/75">
           <p className="mb-1 font-medium text-white/90">
             {sources[expandedIndex].fileName}
             {sources[expandedIndex].pageNumber
@@ -225,7 +225,7 @@ function MessageActions({ content, canRegenerate, onRegenerate }) {
         type="button"
         onClick={handleCopy}
         title="Copy response"
-        className="inline-flex items-center gap-1 rounded-lg px-2 py-1 transition-colors hover:bg-white/[0.08] hover:text-white/85"
+        className="inline-flex items-center gap-1 rounded-lg px-2 py-1 transition-colors hover:bg-white/8 hover:text-white/85"
       >
         {copied ? (
           <>
@@ -268,7 +268,7 @@ function MessageActions({ content, canRegenerate, onRegenerate }) {
           type="button"
           onClick={onRegenerate}
           title="Regenerate response"
-          className="inline-flex items-center gap-1 rounded-lg px-2 py-1 transition-colors hover:bg-white/[0.08] hover:text-white/85"
+          className="inline-flex items-center gap-1 rounded-lg px-2 py-1 transition-colors hover:bg-white/8 hover:text-white/85"
         >
           <svg viewBox="0 0 24 24" fill="none" className="h-3.5 w-3.5">
             <path
