@@ -37,6 +37,13 @@ const messageSchema = new Schema(
         snippet: String,
       },
     ],
+    images: [
+      {
+        dataUrl: String,
+        mimeType: String,
+        name: String,
+      },
+    ],
   },
   {
     timestamps: true,

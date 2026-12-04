@@ -62,12 +62,14 @@ export let useChat = () => {
     dispatch(fetchConversation(id));
   };
 
-  const sendMessage = (message) =>
+  const sendMessage = (message, options = {}) =>
     dispatch(
       sendChatMessage({
         message,
         conversationId: activeSession?.isLocal ? undefined : activeSession?.id,
         localSessionId: activeSession?.isLocal ? activeSession.id : undefined,
+        images: options.images,
+        webSearch: options.webSearch,
       }),
     ).unwrap();
 

@@ -6,8 +6,15 @@ import {
 
 class MessageDao {
   async createMessage(messageData: Message): Promise<messageDocument> {
-    const { content, author, conversation, toolCallId, toolCalls, sources } =
-      messageData;
+    const {
+      content,
+      author,
+      conversation,
+      toolCallId,
+      toolCalls,
+      sources,
+      images,
+    } = messageData;
 
     const message = await messageModel.create({
       content,
@@ -16,6 +23,7 @@ class MessageDao {
       toolCallId,
       toolCalls,
       ...(sources?.length ? { sources } : {}),
+      ...(images?.length ? { images } : {}),
     });
     return message;
   }
@@ -41,6 +49,11 @@ class MessageDao {
         chunkIndex: s.chunkIndex ?? 0,
         score: s.score ?? 0,
         snippet: s.snippet ?? "",
+      })),
+      images: message.images?.map((img) => ({
+        dataUrl: img.dataUrl ?? "",
+        mimeType: img.mimeType ?? "image/png",
+        name: img.name ?? null,
       })),
     }));
   }

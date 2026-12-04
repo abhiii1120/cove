@@ -70,12 +70,14 @@ export const chatService = {
   async sendMessageStream(
     message,
     conversationId,
-    { onStart, onChunk, onTitle, onSources, signal } = {},
+    { onStart, onChunk, onTitle, onSources, images, webSearch, signal } = {},
   ) {
     const res = await postConversationStream(
       {
         message,
         ...(conversationId ? { conversationId } : {}),
+        ...(images?.length ? { images } : {}),
+        ...(webSearch ? { webSearch: true } : {}),
       },
       signal,
     );

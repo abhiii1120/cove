@@ -63,6 +63,7 @@ function buildSystemPrompt(
   userMemory: string | undefined,
   includeToolRules: boolean,
   retrievedChunks: RetrievedChunk[] = [],
+  webSearchResult?: string,
 ): string {
   const memorySection =
     userMemory && userMemory !== "No Context found for the user"
@@ -87,6 +88,13 @@ function buildSystemPrompt(
     lines.push(
       "Document context rules: The user has attached documents to this conversation. Use the excerpts below to answer questions about those documents and cite sources inline like [filename, p. X] (or [filename] when no page number is present). If the answer is not in the excerpts, state that clearly instead of fabricating details.",
       `Retrieved document excerpts:\n${formattedChunks}`,
+    );
+  }
+
+  if (webSearchResult) {
+    lines.push(
+      "Live web search results (Web search mode is enabled for this request — ground your response in these live results and cite relevant sources as markdown links [Title](url)):",
+      webSearchResult,
     );
   }
 
@@ -127,7 +135,21 @@ function toLangChainMessages(
 
   for (const message of messages) {
     if (message.author === "user") {
-      converted.push(new HumanMessage(message.content));
+      if (message.images?.length) {
+        converted.push(
+          new HumanMessage({
+            content: [
+              { type: "text", text: message.content },
+              ...message.images.map((img) => ({
+                type: "image_url",
+                image_url: img.dataUrl,
+              })),
+            ],
+          }),
+        );
+      } else {
+        converted.push(new HumanMessage(message.content));
+      }
     } else if (message.author === "ai") {
       converted.push(
         new AIMessage({
@@ -204,18 +226,26 @@ export async function* streamAssistantResponse({
   userId,
   userMemory,
   retrievedChunks = [],
+  webSearchResult,
 }: {
   messages: MongoMessage[];
   userId: string;
   userMemory?: string;
   retrievedChunks?: RetrievedChunk[];
+  webSearchResult?: string;
 }): AsyncGenerator<StreamEvent> {
   const lastUserMessage =
     [...messages].reverse().find((m) => m.author === "user")?.content ?? "";
 
   const deepThinking = needsDeepThinking(lastUserMessage);
-  const useAgent = deepThinking || needsAgentTools(lastUserMessage);
-  const systemPrompt = buildSystemPrompt(userMemory, useAgent, retrievedChunks);
+  const useAgent =
+    deepThinking || (!webSearchResult && needsAgentTools(lastUserMessage));
+  const systemPrompt = buildSystemPrompt(
+    userMemory,
+    useAgent,
+    retrievedChunks,
+    webSearchResult,
+  );
 
   if (!useAgent) {
     const lcMessages = toLangChainMessages(

@@ -155,6 +155,13 @@ export function formatError(error: unknown): FormattedError {
     };
   }
 
+  if (errObj.type === "entity.too.large" || getNumericStatus(errObj) === 413) {
+    return {
+      statusCode: StatusCodes.REQUEST_TOO_LONG,
+      message: "Upload is too large. Please use smaller images (max 5 MB each).",
+    };
+  }
+
   if (name === "MulterError") {
     const code = errObj.code;
     return {

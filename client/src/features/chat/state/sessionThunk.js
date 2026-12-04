@@ -52,14 +52,16 @@ export const fetchConversation = createAsyncThunk(
 export const sendChatMessage = createAsyncThunk(
   "chatSession/sendChatMessage",
   async (
-    { message, conversationId, localSessionId },
+    { message, conversationId, localSessionId, images = [], webSearch = false },
     { dispatch, rejectWithValue },
   ) => {
     const now = new Date().toISOString();
+    const displayText = message?.trim() || "Analyze the attached image(s).";
     const userMessage = {
       id: generateId(),
       author: "user",
-      content: message,
+      content: displayText,
+      ...(images.length ? { images } : {}),
       createdAt: now,
     };
     const aiMessageId = generateId();
@@ -86,6 +88,8 @@ export const sendChatMessage = createAsyncThunk(
 
     try {
       await chatService.sendMessageStream(message, conversationId, {
+        images,
+        webSearch,
         onStart: ({ conversationId: serverConversationId, title }) => {
           if (!serverConversationId) {
             throw new Error("Conversation ID is missing from the response");

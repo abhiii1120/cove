@@ -81,6 +81,61 @@ function IconFile({ className = "h-3.5 w-3.5" }) {
   );
 }
 
+function IconImage({ className = "h-4 w-4" }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" className={className}>
+      <rect
+        x="3"
+        y="4"
+        width="18"
+        height="16"
+        rx="2.5"
+        stroke="currentColor"
+        strokeWidth="1.6"
+      />
+      <circle cx="8.5" cy="9.5" r="1.5" fill="currentColor" />
+      <path
+        d="m21 16-5-5-6 6-2.5-2.5L3 19"
+        stroke="currentColor"
+        strokeWidth="1.6"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+function IconGlobe({ className = "h-4 w-4" }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" className={className}>
+      <circle cx="12" cy="12" r="9" stroke="currentColor" strokeWidth="1.6" />
+      <path
+        d="M3.6 9h16.8M3.6 15h16.8M12 3a13.5 13.5 0 0 1 0 18M12 3a13.5 13.5 0 0 0 0 18"
+        stroke="currentColor"
+        strokeWidth="1.6"
+      />
+    </svg>
+  );
+}
+
+const MAX_IMAGES = 4;
+const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+const ALLOWED_IMAGE_TYPES = new Set([
+  "image/png",
+  "image/jpeg",
+  "image/webp",
+  "image/gif",
+]);
+
+function readFileAsDataUrl(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(new Error(`Unable to read ${file.name}`));
+    reader.readAsDataURL(file);
+  });
+}
+
 const Chat = () => {
   const { user } = useSelector((state) => state.auth);
   const {
@@ -103,6 +158,10 @@ const Chat = () => {
   const activeMessages = activeSession?.messages;
   const attachedDocuments = activeSession?.documents || [];
   const [message, setMessage] = useState("");
+  const [attachedImages, setAttachedImages] = useState([]);
+  const [webSearchMode, setWebSearchMode] = useState(false);
+  const [plusMenuOpen, setPlusMenuOpen] = useState(false);
+  const [attachmentError, setAttachmentError] = useState("");
   const [uploadingFileName, setUploadingFileName] = useState("");
   const [menuOpen, setMenuOpen] = useState(false);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
@@ -110,10 +169,30 @@ const Chat = () => {
   const [failedAvatarUrl, setFailedAvatarUrl] = useState(null);
   const messagesEndRef = useRef(null);
   const fileInputRef = useRef(null);
+  const imageInputRef = useRef(null);
+  const plusMenuRef = useRef(null);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [activeMessages]);
+
+  useEffect(() => {
+    if (!plusMenuOpen) return;
+    const handleOutside = (event) => {
+      if (plusMenuRef.current && !plusMenuRef.current.contains(event.target)) {
+        setPlusMenuOpen(false);
+      }
+    };
+    const handleKey = (event) => {
+      if (event.key === "Escape") setPlusMenuOpen(false);
+    };
+    document.addEventListener("mousedown", handleOutside);
+    document.addEventListener("keydown", handleKey);
+    return () => {
+      document.removeEventListener("mousedown", handleOutside);
+      document.removeEventListener("keydown", handleKey);
+    };
+  }, [plusMenuOpen]);
 
   useEffect(() => {
     document.title = activeSession?.title
@@ -127,13 +206,26 @@ const Chat = () => {
   const handleSubmit = async (e) => {
     e.preventDefault();
     const content = message.trim();
-    if (!content || sendStatus === "loading" || uploadStatus === "loading") return;
+    if (
+      (!content && attachedImages.length === 0) ||
+      sendStatus === "loading" ||
+      uploadStatus === "loading"
+    ) {
+      return;
+    }
 
+    const imagesToSend = attachedImages;
     setMessage("");
+    setAttachedImages([]);
+    setAttachmentError("");
     try {
-      await sendMessage(content);
+      await sendMessage(content, {
+        images: imagesToSend,
+        webSearch: webSearchMode,
+      });
     } catch {
       setMessage(content);
+      setAttachedImages(imagesToSend);
     }
   };
 
@@ -142,6 +234,7 @@ const Chat = () => {
     e.target.value = "";
     if (!file || uploadStatus === "loading") return;
 
+    setAttachmentError("");
     setUploadingFileName(file.name);
     try {
       await uploadDocument(file);
@@ -149,6 +242,59 @@ const Chat = () => {
       // error is displayed in error banner via Redux state
     } finally {
       setUploadingFileName("");
+    }
+  };
+
+  const addImageFiles = async (files) => {
+    if (!files?.length) return;
+    setAttachmentError("");
+
+    const remaining = MAX_IMAGES - attachedImages.length;
+    if (remaining <= 0) {
+      setAttachmentError(`You can attach up to ${MAX_IMAGES} images per message.`);
+      return;
+    }
+
+    const picked = files.slice(0, remaining);
+    const nextImages = [];
+
+    for (const file of picked) {
+      if (!ALLOWED_IMAGE_TYPES.has(file.type)) {
+        setAttachmentError("Only PNG, JPEG, WEBP, and GIF images are supported.");
+        continue;
+      }
+      if (file.size > MAX_IMAGE_BYTES) {
+        setAttachmentError(`${file.name} exceeds the 5 MB image limit.`);
+        continue;
+      }
+      const dataUrl = await readFileAsDataUrl(file);
+      nextImages.push({
+        dataUrl,
+        mimeType: file.type,
+        name: file.name || "pasted-image.png",
+      });
+    }
+
+    if (nextImages.length > 0) {
+      setAttachedImages((prev) => [...prev, ...nextImages].slice(0, MAX_IMAGES));
+    }
+  };
+
+  const handleImageChange = async (e) => {
+    const files = Array.from(e.target.files || []);
+    e.target.value = "";
+    await addImageFiles(files);
+  };
+
+  const handlePaste = async (e) => {
+    const items = Array.from(e.clipboardData?.items || []);
+    const imageFiles = items
+      .filter((item) => item.kind === "file" && item.type.startsWith("image/"))
+      .map((item) => item.getAsFile())
+      .filter(Boolean);
+    if (imageFiles.length > 0) {
+      e.preventDefault();
+      await addImageFiles(imageFiles);
     }
   };
 
@@ -387,17 +533,20 @@ const Chat = () => {
         </div>
 
         {/* Error banner */}
-        {error && (
+        {(error || attachmentError) && (
           <div className="px-4 pb-2">
             <div
               role="alert"
               className="mx-auto flex max-w-3xl items-center justify-between gap-3 rounded-xl
                 border border-red-500/30 bg-red-500/10 px-4 py-2.5 text-sm text-red-300"
             >
-              <span>{error}</span>
+              <span>{attachmentError || error}</span>
               <button
                 type="button"
-                onClick={clearError}
+                onClick={() => {
+                  setAttachmentError("");
+                  clearError();
+                }}
                 aria-label="Dismiss error"
                 className="shrink-0 rounded px-2 py-0.5 text-xs text-red-300/80 transition-colors hover:bg-red-500/20 hover:text-red-200"
               >
@@ -409,8 +558,51 @@ const Chat = () => {
 
         {/* Composer */}
         <div className="px-4 pt-1 pb-3">
-          {(attachedDocuments.length > 0 || uploadStatus === "loading") && (
+          {(attachedDocuments.length > 0 ||
+            attachedImages.length > 0 ||
+            webSearchMode ||
+            uploadStatus === "loading") && (
             <div className="mx-auto mb-2 flex max-w-3xl flex-wrap items-center gap-2">
+              {webSearchMode && (
+                <div className="inline-flex items-center gap-1.5 rounded-full border border-[#3B82F6]/40 bg-[#153B62]/60 px-3 py-1 text-xs font-medium text-[#93C5FD]">
+                  <IconGlobe className="h-3.5 w-3.5" />
+                  <span>Web search</span>
+                  <button
+                    type="button"
+                    onClick={() => setWebSearchMode(false)}
+                    aria-label="Disable web search"
+                    className="ml-0.5 rounded-full px-1 text-[#93C5FD]/80 transition-colors hover:bg-white/10 hover:text-white"
+                  >
+                    ×
+                  </button>
+                </div>
+              )}
+
+              {attachedImages.map((img, idx) => (
+                <div
+                  key={`${img.name}-${idx}`}
+                  className="group relative h-14 w-14 overflow-hidden rounded-xl border border-white/15 bg-[#1B1B1B]"
+                >
+                  <img
+                    src={img.dataUrl}
+                    alt={img.name || "Attached image"}
+                    className="h-full w-full object-cover"
+                  />
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setAttachedImages((prev) =>
+                        prev.filter((_, i) => i !== idx),
+                      )
+                    }
+                    aria-label={`Remove ${img.name || "image"}`}
+                    className="absolute top-1 right-1 flex h-5 w-5 items-center justify-center rounded-full bg-black/75 text-xs text-white transition-colors hover:bg-black"
+                  >
+                    ×
+                  </button>
+                </div>
+              ))}
+
               {attachedDocuments.map((doc) => (
                 <div
                   key={doc.id}
@@ -455,28 +647,106 @@ const Chat = () => {
             className="hidden"
           />
 
+          <input
+            ref={imageInputRef}
+            type="file"
+            accept="image/png,image/jpeg,image/webp,image/gif"
+            multiple
+            onChange={handleImageChange}
+            className="hidden"
+          />
+
           <form
             onSubmit={handleSubmit}
-            className="mx-auto flex max-w-3xl items-end gap-2 rounded-[26px]
+            className="relative mx-auto flex max-w-3xl items-end gap-2 rounded-[26px]
               border border-white/[0.1] bg-[#212121] px-3 py-2.5
               shadow-lg shadow-black/30 focus-within:border-white/20"
           >
-            <button
-              type="button"
-              onClick={() => fileInputRef.current?.click()}
-              disabled={uploadStatus === "loading" || sendStatus === "loading"}
-              title="Attach PDF or text file"
-              aria-label="Attach PDF or text file"
-              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full
-                text-white/70 transition-colors hover:bg-white/10 hover:text-white
-                disabled:cursor-not-allowed disabled:opacity-40"
-            >
-              <IconPlusSmall className="h-4.5 w-4.5" />
-            </button>
+            <div ref={plusMenuRef} className="relative">
+              {plusMenuOpen && (
+                <div
+                  role="menu"
+                  className="absolute bottom-full left-0 z-30 mb-3 w-52 overflow-hidden rounded-2xl border border-white/10 bg-[#262626] p-1.5 shadow-2xl shadow-black/60"
+                >
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setPlusMenuOpen(false);
+                      fileInputRef.current?.click();
+                    }}
+                    className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-sm text-[#ECECEC] transition-colors hover:bg-white/10"
+                  >
+                    <IconFile className="h-4 w-4 text-white/75" />
+                    <span>Add files</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setPlusMenuOpen(false);
+                      imageInputRef.current?.click();
+                    }}
+                    className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-sm text-[#ECECEC] transition-colors hover:bg-white/10"
+                  >
+                    <IconImage className="h-4 w-4 text-white/75" />
+                    <span>Add images</span>
+                  </button>
+
+                  <div className="my-1 border-t border-white/[0.08]" />
+
+                  <button
+                    type="button"
+                    role="menuitemcheckbox"
+                    aria-checked={webSearchMode}
+                    onClick={() => {
+                      setWebSearchMode((prev) => !prev);
+                      setPlusMenuOpen(false);
+                    }}
+                    className="flex w-full items-center justify-between rounded-xl px-3 py-2 text-left text-sm text-[#ECECEC] transition-colors hover:bg-white/10"
+                  >
+                    <span className="flex items-center gap-2.5">
+                      <IconGlobe
+                        className={`h-4 w-4 ${webSearchMode ? "text-[#60A5FA]" : "text-white/75"}`}
+                      />
+                      <span>Web search</span>
+                    </span>
+                    {webSearchMode && (
+                      <span className="text-xs font-medium text-[#60A5FA]">
+                        On
+                      </span>
+                    )}
+                  </button>
+                </div>
+              )}
+
+              <button
+                type="button"
+                onClick={() => setPlusMenuOpen((prev) => !prev)}
+                disabled={uploadStatus === "loading" || sendStatus === "loading"}
+                title="Add files, images, or web search"
+                aria-label="Open attachment and tool menu"
+                aria-expanded={plusMenuOpen}
+                className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full
+                  transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
+                    plusMenuOpen || webSearchMode
+                      ? "bg-white/15 text-white"
+                      : "text-white/70 hover:bg-white/10 hover:text-white"
+                  }`}
+              >
+                <IconPlusSmall
+                  className={`h-4.5 w-4.5 transition-transform duration-150 ${
+                    plusMenuOpen ? "rotate-45" : ""
+                  }`}
+                />
+              </button>
+            </div>
 
             <textarea
               value={message}
               onChange={(e) => setMessage(e.target.value)}
+              onPaste={handlePaste}
               onKeyDown={(e) => {
                 if (e.key === "Enter" && !e.shiftKey) {
                   e.preventDefault();
@@ -485,9 +755,13 @@ const Chat = () => {
               }}
               rows={1}
               placeholder={
-                attachedDocuments.length > 0
-                  ? "Ask anything about your attached files"
-                  : "Ask anything"
+                webSearchMode
+                  ? "Search the web..."
+                  : attachedDocuments.length > 0
+                    ? "Ask anything about your attached files"
+                    : attachedImages.length > 0
+                      ? "Ask about the attached image(s)"
+                      : "Ask anything"
               }
               disabled={sendStatus === "loading"}
               className="max-h-48 flex-1 resize-none bg-transparent py-1 text-[15px]
@@ -498,7 +772,7 @@ const Chat = () => {
             <button
               type="submit"
               disabled={
-                !message.trim() ||
+                (!message.trim() && attachedImages.length === 0) ||
                 sendStatus === "loading" ||
                 uploadStatus === "loading"
               }

@@ -225,8 +225,24 @@ export default function MessageContent({ message }) {
   }
 
   return (
-    <p className="whitespace-pre-wrap text-[15px] leading-relaxed text-[#F3F4F6]">
-      {message.content}
-    </p>
+    <div className="space-y-2">
+      {message.images?.length > 0 && (
+        <div className="flex flex-wrap gap-2">
+          {message.images.map((img, idx) => (
+            <img
+              key={`${img.name || "img"}-${idx}`}
+              src={img.dataUrl}
+              alt={img.name || "Uploaded attachment"}
+              className="max-h-56 max-w-60 rounded-xl border border-white/10 object-cover"
+            />
+          ))}
+        </div>
+      )}
+      {message.content && (
+        <p className="whitespace-pre-wrap text-[15px] leading-relaxed text-[#F3F4F6]">
+          {message.content}
+        </p>
+      )}
+    </div>
   );
 }

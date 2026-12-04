@@ -10,7 +10,9 @@ import { messageDao } from "../dao/message.dao.js";
 import { contextDao } from "../dao/context.dao.js";
 import { documentDao } from "../dao/document.dao.js";
 import { retrieveRelevantChunks } from "../services/rag.service.js";
+import { getResultFromWeb } from "../services/web.service.js";
 import type { DocumentSource } from "../types/chat.js";
+import { ApiError } from "../utils/errors/apiError.js";
 import notFound from "../utils/errors/notFound.js";
 import { toFriendlyAiError } from "../utils/errors/formatError.js";
 
@@ -95,6 +97,7 @@ export const getConversation = async (req: Request, res: Response) => {
         author: message.author,
         content: message.content,
         sources: message.sources ?? [],
+        images: message.images ?? [],
         createdAt: message.createdAt,
       })),
     },
@@ -113,7 +116,12 @@ export const chatController = async (
   req: Request<{}, {}, RequestMessage>,
   res: Response,
 ) => {
-  let { message, conversationId } = req.body;
+  let { conversationId } = req.body;
+  const rawText = typeof req.body.message === "string" ? req.body.message.trim() : "";
+  const images = Array.isArray(req.body.images) ? req.body.images : [];
+  const webSearch = Boolean(req.body.webSearch);
+  const message = rawText || "Analyze the attached image(s).";
+
   let conversationTitle: string;
   const user = req.user;
 
@@ -127,7 +135,7 @@ export const chatController = async (
     .catch(() => undefined);
 
   if (!conversationId) {
-    conversationTitle = message.trim().slice(0, 30) || "New Chat";
+    conversationTitle = message.slice(0, 30) || "New Chat";
     const newConversation = await conversationDao.createConversation({
       userId: user.userId,
       title: conversationTitle,
@@ -161,18 +169,32 @@ export const chatController = async (
     content: message,
     author: "user",
     conversation: conversationId,
+    ...(images.length ? { images } : {}),
   });
 
-  const [messages, userMemory, retrievedChunks] = await Promise.all([
-    messageDao.findMessagesByConversation(conversationId),
-    userMemoryPromise,
-    retrieveRelevantChunks({
-      conversationId,
-      userId: user.userId,
-      query: message,
-      topK: 5,
-    }),
-  ]);
+  const webSearchPromise = webSearch
+    ? getResultFromWeb({ query: message }).catch((err) => {
+        console.error("Forced web search failed:", err);
+        throw new ApiError(
+          "Web search failed. Please try again or turn off Web search mode.",
+          err instanceof Error ? err.message : "",
+          502,
+        );
+      })
+    : Promise.resolve(undefined);
+
+  const [messages, userMemory, retrievedChunks, webSearchResult] =
+    await Promise.all([
+      messageDao.findMessagesByConversation(conversationId),
+      userMemoryPromise,
+      retrieveRelevantChunks({
+        conversationId,
+        userId: user.userId,
+        query: message,
+        topK: 5,
+      }),
+      webSearchPromise,
+    ]);
 
   const sources: DocumentSource[] = retrievedChunks.map(
     ({ content: _content, ...source }) => source,
@@ -195,6 +217,7 @@ export const chatController = async (
       userId: user.userId,
       ...(userMemory ? { userMemory } : {}),
       retrievedChunks,
+      ...(webSearchResult ? { webSearchResult } : {}),
     })) {
       if (item.event === "token") {
         res.write(`data: ${JSON.stringify(item.text)}\n\n`);

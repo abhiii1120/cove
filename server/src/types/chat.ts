@@ -1,6 +1,14 @@
+export type ImageAttachment = {
+  dataUrl: string;
+  mimeType: string;
+  name?: string | null;
+};
+
 export type RequestMessage = {
-  message: string;
+  message?: string;
   conversationId?: string;
+  webSearch?: boolean;
+  images?: ImageAttachment[];
 };
 
 export type DocumentSource = {
@@ -23,6 +31,7 @@ export type Message = {
   }[];
   toolCallId?: string | null;
   sources?: DocumentSource[];
+  images?: ImageAttachment[];
 };
 
 export type MongoMessage = Message & {
