@@ -19,6 +19,18 @@ export const authService = {
     revokeSession(sessionId){
         return httpClient.delete(`/auth/sessions/${sessionId}`);
     },
+    getMemoryFacts(){
+        return httpClient.get('/auth/memory');
+    },
+    addMemoryFact(payload){
+        return httpClient.post('/auth/memory', payload);
+    },
+    deleteMemoryFact(factId){
+        return httpClient.delete(`/auth/memory/${factId}`);
+    },
+    clearMemoryFacts(){
+        return httpClient.delete('/auth/memory');
+    },
     refreshToken(payload){
         return httpClient.post('/auth/refresh',payload,{
             skipAuthRefresh:true,

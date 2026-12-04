@@ -20,6 +20,10 @@ import {
   uploadMiddleware,
 } from "../controllers/document.controller.js";
 import { authUserMiddleware } from "../middlewares/auth-user.js";
+import {
+  chatRateLimiter,
+  uploadRateLimiter,
+} from "../middlewares/rateLimiter.js";
 
 const chatRouter = Router();
 
@@ -54,15 +58,17 @@ chatRouter.delete(
 
 chatRouter.post(
   "/conversation",
+  authUserMiddleware,
+  chatRateLimiter,
   sendMessageValidation,
   validateRequest,
-  authUserMiddleware,
   asyncHandler(chatController),
 );
 
 chatRouter.post(
   "/documents",
   authUserMiddleware,
+  uploadRateLimiter,
   uploadMiddleware.single("file"),
   asyncHandler(uploadDocument),
 );

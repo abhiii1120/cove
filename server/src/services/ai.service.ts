@@ -12,6 +12,7 @@ import type { BaseMessage } from "@langchain/core/messages";
 import z from "zod";
 import type { MongoMessage } from "../types/chat.js";
 import {
+  deleteMemoryTool,
   getMemoryTool,
   updateMemoryTool,
   getWebResultTool,
@@ -33,7 +34,12 @@ const reasoningGeminiModel = new ChatGoogleGenerativeAI({
   thinkingConfig: { thinkingBudget: 1024 },
 });
 
-const agentTools = [getMemoryTool, updateMemoryTool, getWebResultTool];
+const agentTools = [
+  getMemoryTool,
+  updateMemoryTool,
+  deleteMemoryTool,
+  getWebResultTool,
+];
 
 const fastAgent = createAgent({
   model: fastGeminiModel,
@@ -49,7 +55,7 @@ const REASONING_PATTERN =
   /```|\b(debug|stack\s*trace|exception|algorithm|time\s*complexity|space\s*complexity|big\s*o|refactor|architecture|system\s*design|trade-?offs?|prove|proof|theorem|equation|calculate|calculus|probability|step\s*by\s*step|compare\s+and\s+contrast|analyze|optimiz(e|ation))\b/i;
 
 const TOOL_NEEDED_PATTERN =
-  /\b(latest|today|yesterday|tonight|this\s+week|this\s+month|this\s+year|current(ly)?|news|weather|forecast|price|stock|score|standings|who\s+won|release\s+date|2025|2026|2027|search(\s+the\s+web)?|look\s+up|find\s+online|trending|remember|my\s+name|my\s+goal|my\s+favorite|about\s+me|i\s+am|i'm|i\s+live|i\s+work|i\s+study|update\s+memory)\b/i;
+  /\b(latest|today|yesterday|tonight|this\s+week|this\s+month|this\s+year|current(ly)?|news|weather|forecast|price|stock|score|standings|who\s+won|release\s+date|2025|2026|2027|search(\s+the\s+web)?|look\s+up|find\s+online|trending|remember|forget|my\s+name|my\s+goal|my\s+favorite|about\s+me|i\s+am|i'm|i\s+live|i\s+work|i\s+study|update\s+memory)\b/i;
 
 function needsDeepThinking(message: string): boolean {
   return message.length > 350 || REASONING_PATTERN.test(message);
@@ -100,7 +106,7 @@ function buildSystemPrompt(
 
   if (includeToolRules) {
     lines.push(
-      "Memory rules: Only call updateMemory when the user shares a new personal fact, preference, or long-term goal worth remembering. Only call getMemory if you need additional user context not already shown above.",
+      "Memory rules: Call updateMemory with a concise standalone fact when the user shares a new personal fact, preference, or long-term goal. Call deleteMemory if the user asks you to forget something. Only call getMemory if needed beyond the facts shown above.",
       "Web search rules: Use getWebResult ONLY for real-time, live, or recent information (news, weather, live scores, prices, recent releases, post-cutoff events) or when explicitly asked to search the web. Answer general knowledge, coding concepts, casual chat, and recommendations directly without searching.",
     );
   }

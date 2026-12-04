@@ -43,8 +43,8 @@ export const sendMessageValidation = [
     .withMessage("regenerate must be a boolean"),
   body("images")
     .optional()
-    .isArray({ max: 4 })
-    .withMessage("You can attach up to 4 images per message"),
+    .isArray({ max: 3 })
+    .withMessage("You can attach up to 3 images per message"),
   body("images.*.dataUrl")
     .isString()
     .custom((val: string) => {

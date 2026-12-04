@@ -22,6 +22,8 @@ import notFound from "../utils/errors/notFound.js";
 import unauthorizedError from "../utils/errors/unauthorized.js";
 import { randomBytes, timingSafeEqual } from "crypto";
 import { sessionDao } from "../dao/session.dao.js";
+import { contextDao, type MemoryCategory } from "../dao/context.dao.js";
+import BadRequestError from "../utils/errors/badRequest.js";
 import {
   buildGoogleAuthUrl,
   exchangeGoogleCode,
@@ -368,6 +370,90 @@ export const logoutAll = async (req: Request, res: Response) => {
 
   res.status(200).json({
     message: "Logged out from all devices",
+  });
+};
+
+const ALLOWED_MEMORY_CATEGORIES = new Set<MemoryCategory>([
+  "identity",
+  "preference",
+  "goal",
+  "context",
+  "general",
+]);
+
+export const listMemoryFacts = async (req: Request, res: Response) => {
+  const authUser = req.user;
+  if (!authUser) {
+    throw new unauthorizedError("Unauthorized access");
+  }
+
+  const facts = await contextDao.listFactsByUser(authUser.userId);
+  res.status(200).json({ facts });
+};
+
+export const addMemoryFact = async (req: Request, res: Response) => {
+  const authUser = req.user;
+  if (!authUser) {
+    throw new unauthorizedError("Unauthorized access");
+  }
+
+  const content =
+    typeof req.body?.content === "string" ? req.body.content.trim() : "";
+  if (!content || content.length > 300) {
+    throw new BadRequestError(
+      "Memory fact must be between 1 and 300 characters.",
+    );
+  }
+
+  const rawCategory =
+    typeof req.body?.category === "string" ? req.body.category : "general";
+  const category = ALLOWED_MEMORY_CATEGORIES.has(rawCategory as MemoryCategory)
+    ? (rawCategory as MemoryCategory)
+    : "general";
+
+  const { fact, added } = await contextDao.addFact({
+    userId: authUser.userId,
+    content,
+    category,
+  });
+
+  res.status(added ? 201 : 200).json({
+    fact,
+    added,
+  });
+};
+
+export const deleteMemoryFact = async (req: Request, res: Response) => {
+  const authUser = req.user;
+  if (!authUser) {
+    throw new unauthorizedError("Unauthorized access");
+  }
+
+  const factId = String(req.params.factId || "");
+  const deleted = await contextDao.deleteFact({
+    userId: authUser.userId,
+    factId,
+  });
+
+  if (!deleted) {
+    throw new notFound("Memory fact not found");
+  }
+
+  res.status(200).json({
+    message: "Memory fact removed",
+    factId,
+  });
+};
+
+export const clearMemoryFacts = async (req: Request, res: Response) => {
+  const authUser = req.user;
+  if (!authUser) {
+    throw new unauthorizedError("Unauthorized access");
+  }
+
+  await contextDao.clearFacts(authUser.userId);
+  res.status(200).json({
+    message: "All memory facts cleared",
   });
 };
 

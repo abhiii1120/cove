@@ -186,7 +186,7 @@ function IconMore({ className = "h-4 w-4" }) {
   );
 }
 
-const MAX_IMAGES = 4;
+const MAX_IMAGES = 3;
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 const ALLOWED_IMAGE_TYPES = new Set([
   "image/png",
