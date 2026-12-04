@@ -1,15 +1,26 @@
-import { createBrowserRouter, RouterProvider } from "react-router";
-import LoginForm from "../features/auth/ui/pages/LoginPage";
-import RegisterForm from "../features/auth/ui/pages/RegisterPage";
-import PublicLayout from "./layouts/PublicLayout";
-import ProtectedLayout from "./layouts/ProtectedLayout";
-import Chat from "../features/chat/ui/pages/Chat";
+import { Suspense, lazy, useEffect } from "react";
 import { useDispatch } from "react-redux";
+import { createBrowserRouter, RouterProvider } from "react-router";
 import { bootstrapSession } from "../features/auth/state/authThunk";
-import { useEffect } from "react";
+import ProtectedLayout from "./layouts/ProtectedLayout";
+import PublicLayout from "./layouts/PublicLayout";
+
+const LoginForm = lazy(() => import("../features/auth/ui/pages/LoginPage"));
+const RegisterForm = lazy(
+  () => import("../features/auth/ui/pages/RegisterPage"),
+);
+const Chat = lazy(() => import("../features/chat/ui/pages/Chat"));
+
+function RouteFallback() {
+  return (
+    <div className="flex min-h-screen items-center justify-center bg-[#0D0D0D] text-sm text-white/50">
+      Loading Cove...
+    </div>
+  );
+}
 
 const AppRoutes = () => {
-  let dispatch = useDispatch();
+  const dispatch = useDispatch();
 
   useEffect(() => {
     dispatch(bootstrapSession());
@@ -23,11 +34,19 @@ const AppRoutes = () => {
         {
           index: true,
           path: "",
-          element: <LoginForm />,
+          element: (
+            <Suspense fallback={<RouteFallback />}>
+              <LoginForm />
+            </Suspense>
+          ),
         },
         {
           path: "register",
-          element: <RegisterForm />,
+          element: (
+            <Suspense fallback={<RouteFallback />}>
+              <RegisterForm />
+            </Suspense>
+          ),
         },
       ],
     },
@@ -37,7 +56,11 @@ const AppRoutes = () => {
       children: [
         {
           index: true,
-          element: <Chat />,
+          element: (
+            <Suspense fallback={<RouteFallback />}>
+              <Chat />
+            </Suspense>
+          ),
         },
       ],
     },
