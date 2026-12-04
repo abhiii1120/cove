@@ -158,7 +158,7 @@ export default function ChatComposer({
       <form
         onSubmit={onSubmit}
         className="relative mx-auto flex max-w-3xl items-end gap-2 rounded-[26px]
-          border border-white/[0.1] bg-[#212121] px-3 py-2.5
+          border border-white/10 bg-[#212121] px-3 py-2.5
           shadow-lg shadow-black/30 focus-within:border-white/20"
       >
         <div ref={plusMenuRef} className="relative">
@@ -193,7 +193,7 @@ export default function ChatComposer({
                 <span>Add images</span>
               </button>
 
-              <div className="my-1 border-t border-white/[0.08]" />
+              <div className="my-1 border-t border-white/8" />
 
               <button
                 type="button"
