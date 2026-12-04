@@ -100,6 +100,13 @@ const sessionSlice = createSlice({
     clearChatError(state) {
       state.error = null;
     },
+    sessionTitleUpdated(state, action) {
+      const { conversationId, title } = action.payload;
+      const session = state.sessions.find((item) => item.id === conversationId);
+      if (session && title) {
+        session.title = title;
+      }
+    },
     streamFinished(state, action) {
       const { aiMessageId } = action.payload;
 
@@ -215,6 +222,7 @@ export const {
   streamChunkAppended,
   clearSessions,
   clearChatError,
+  sessionTitleUpdated,
   streamFinished,
 } = sessionSlice.actions;
 

@@ -2,6 +2,7 @@ import { generateId, parseError } from "@/shared/utils/utils";
 import { createAsyncThunk } from "@reduxjs/toolkit";
 import { chatService } from "../service/chatService";
 import {
+  sessionTitleUpdated,
   streamChunkAppended,
   streamOptimisticStarted,
   streamStarted,
@@ -98,6 +99,11 @@ export const sendChatMessage = createAsyncThunk(
         },
         onChunk: (text) => {
           dispatch(streamChunkAppended({ aiMessageId, text: String(text) }));
+        },
+        onTitle: ({ conversationId: targetId, title }) => {
+          if (targetId && title) {
+            dispatch(sessionTitleUpdated({ conversationId: targetId, title }));
+          }
         },
       });
 

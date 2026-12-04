@@ -57,7 +57,7 @@ export const chatService = {
   async sendMessageStream(
     message,
     conversationId,
-    { onStart, onChunk, signal } = {},
+    { onStart, onChunk, onTitle, signal } = {},
   ) {
     const res = await postConversationStream(
       {
@@ -126,6 +126,16 @@ export const chatService = {
             if (rawData) errMsg = rawData;
           }
           throw new Error(errMsg);
+        }
+
+        if (eventType === "title") {
+          try {
+            const parsed = JSON.parse(rawData);
+            if (parsed?.title) onTitle?.(parsed);
+          } catch {
+            // ignore malformed title event
+          }
+          continue;
         }
 
         if (rawData === "[DONE]") {
