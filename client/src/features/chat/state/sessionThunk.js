@@ -1,5 +1,6 @@
 import { generateId, parseError } from "@/shared/utils/utils";
 import { createAsyncThunk } from "@reduxjs/toolkit";
+import { tokenUsageUpdated } from "@/features/auth/state/authSlice";
 import { chatService } from "../service/chatService";
 import {
   sessionTitleUpdated,
@@ -134,6 +135,9 @@ export const sendChatMessage = createAsyncThunk(
         },
         onSources: (sources) => {
           dispatch(streamSourcesAttached({ aiMessageId, sources }));
+        },
+        onUsage: (usage) => {
+          dispatch(tokenUsageUpdated(usage));
         },
       });
 

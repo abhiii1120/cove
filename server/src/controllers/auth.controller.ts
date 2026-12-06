@@ -139,11 +139,13 @@ export const register = async (req: Request, res: Response) => {
     ipAddress: req.ip ?? "unknown",
   };
 
-  const { accessToken, refreshToken } =
-    await createSessionAndTokens(createSessionPayload);
+  const [{ accessToken, refreshToken }, tokenUsage] = await Promise.all([
+    createSessionAndTokens(createSessionPayload),
+    userDao.getDailyTokenUsage(user._id.toString()),
+  ]);
 
   res.cookie(env.refreshCookieName, refreshToken, cookieOptions());
-  const response: AuthSuccessResponse = {
+  const response = {
     accessToken,
     message: "Registered Successfully",
     user: sanitizeUser({
@@ -153,6 +155,7 @@ export const register = async (req: Request, res: Response) => {
       avatar: user.avatar,
       authProvider: user.authProvider,
     }),
+    tokenUsage,
   };
 
   res.status(201).json(response);
@@ -184,12 +187,14 @@ export const login = async (req: Request, res: Response) => {
     ipAddress: req.ip ?? "unknown",
   };
 
-  const { accessToken, refreshToken } =
-    await createSessionAndTokens(createSessionPayload);
+  const [{ accessToken, refreshToken }, tokenUsage] = await Promise.all([
+    createSessionAndTokens(createSessionPayload),
+    userDao.getDailyTokenUsage(user._id.toString()),
+  ]);
 
   res.cookie(env.refreshCookieName, refreshToken, cookieOptions());
 
-  const response: AuthSuccessResponse = {
+  const response = {
     message: "Logged in successfully",
     accessToken,
     user: sanitizeUser({
@@ -199,6 +204,7 @@ export const login = async (req: Request, res: Response) => {
       avatar: user.avatar,
       authProvider: user.authProvider,
     }),
+    tokenUsage,
   };
 
   res.status(200).json(response);
@@ -257,9 +263,11 @@ export const refresh = async (req: Request, res: Response) => {
     ipAddress: req.ip ?? "unknown",
   });
 
+  const tokenUsage = await userDao.getDailyTokenUsage(payload.userId);
+
   res.cookie(env.refreshCookieName, nextRefreshToken, cookieOptions());
 
-  const response: RefreshTokenResponse = {
+  const response = {
     message: "Token refeshed",
     accessToken: nextAccessToken,
     refreshToken: nextRefreshToken,
@@ -270,6 +278,7 @@ export const refresh = async (req: Request, res: Response) => {
       avatar: user.avatar,
       authProvider: user.authProvider,
     }),
+    tokenUsage,
   };
 
   res.status(200).json(response);
@@ -315,7 +324,10 @@ export const getProfile = async (req: Request, res: Response) => {
     }
   }
 
-  const sessions = await sessionDao.findActiveByUser(authUser.userId);
+  const [sessions, tokenUsage] = await Promise.all([
+    sessionDao.findActiveByUser(authUser.userId),
+    userDao.getDailyTokenUsage(authUser.userId),
+  ]);
 
   res.status(200).json({
     user: sanitizeUser({
@@ -325,6 +337,7 @@ export const getProfile = async (req: Request, res: Response) => {
       avatar: user.avatar,
       authProvider: user.authProvider,
     }),
+    tokenUsage,
     sessions: sessions.map((session) => ({
       id: session._id.toString(),
       userAgent: session.userAgent,

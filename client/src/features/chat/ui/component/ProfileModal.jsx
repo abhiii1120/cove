@@ -46,6 +46,7 @@ export default function ProfileModal({
 }) {
   const [activeTab, setActiveTab] = useState("account");
   const [profile, setProfile] = useState(null);
+  const [tokenUsage, setTokenUsage] = useState(null);
   const [sessions, setSessions] = useState([]);
   const [facts, setFacts] = useState([]);
   const [newFact, setNewFact] = useState("");
@@ -94,6 +95,7 @@ export default function ProfileModal({
         ]);
         if (!active) return;
         setProfile(profileRes.data.user);
+        setTokenUsage(profileRes.data.tokenUsage || null);
         setSessions(profileRes.data.sessions || []);
         setFacts(memoryRes.data.facts || []);
       } catch (err) {
@@ -389,6 +391,49 @@ export default function ProfileModal({
                     </p>
                   </div>
                 </div>
+
+                {/* Daily token quota */}
+                {tokenUsage && (
+                  <div className="rounded-2xl border border-white/[0.08] bg-[#171717] p-5">
+                    <div className="flex items-center justify-between gap-2">
+                      <h3 className="text-xs font-medium uppercase tracking-wider text-white/45">
+                        Daily token usage
+                      </h3>
+                      <span className="text-xs font-medium text-white/85">
+                        {tokenUsage.used.toLocaleString()} /{" "}
+                        {tokenUsage.limit.toLocaleString()} tokens
+                      </span>
+                    </div>
+
+                    <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-white/10">
+                      <div
+                        className={`h-full rounded-full transition-all duration-300 ${
+                          tokenUsage.remaining === 0
+                            ? "bg-red-500"
+                            : tokenUsage.used / tokenUsage.limit >= 0.8
+                              ? "bg-amber-400"
+                              : "bg-blue-500"
+                        }`}
+                        style={{
+                          width: `${Math.min(
+                            100,
+                            Math.round(
+                              (tokenUsage.used / (tokenUsage.limit || 1)) * 100,
+                            ),
+                          )}%`,
+                        }}
+                      />
+                    </div>
+
+                    <div className="mt-2 flex items-center justify-between text-xs text-white/45">
+                      <span>
+                        {tokenUsage.remaining.toLocaleString()} tokens remaining
+                        today
+                      </span>
+                      <span>Resets daily at 00:00 UTC</span>
+                    </div>
+                  </div>
+                )}
 
                 {/* Sessions */}
                 <div>
