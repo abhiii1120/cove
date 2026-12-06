@@ -6,6 +6,8 @@ import { ChatGenerationChunk } from "@langchain/core/outputs";
 import { app } from "../../app/app.js";
 import { conversationDao } from "../../dao/conversation.dao.js";
 import { messageDao } from "../../dao/message.dao.js";
+import { DAILY_TOKEN_LIMIT, userDao } from "../../dao/user.dao.js";
+import { userModel } from "../../models/user.model.js";
 import { clearTestDB, connectTestDB, disconnectTestDB } from "../setup.js";
 
 beforeAll(async () => {
@@ -168,5 +170,77 @@ describe("chat SSE streaming & regeneration", () => {
     expect(res.text).toContain(
       "The AI response stream was interrupted. Please try again.",
     );
+  });
+
+  test("tracks daily token usage, enforces 15k/day limit, and resets on a new UTC day", async () => {
+    const user = await createAuthUser("quota-user@example.com");
+    const conv = await conversationDao.createConversation({
+      userId: user.userId,
+      title: "Quota Chat",
+    });
+
+    jest
+      .spyOn(
+        ChatGoogleGenerativeAI.prototype as unknown as {
+          _streamResponseChunks: () => AsyncGenerator<ChatGenerationChunk>;
+        },
+        "_streamResponseChunks",
+      )
+      .mockImplementation(async function* () {
+        yield new ChatGenerationChunk({
+          text: "Tracked answer",
+          message: new AIMessageChunk({
+            content: "Tracked answer",
+            usage_metadata: {
+              input_tokens: 120,
+              output_tokens: 30,
+              total_tokens: 150,
+            },
+          }),
+        });
+      });
+
+    const firstRes = await request(app)
+      .post("/api/v1/chat/conversation")
+      .set("Authorization", `Bearer ${user.accessToken}`)
+      .send({ conversationId: conv._id.toString(), message: "Count my tokens" });
+
+    expect(firstRes.statusCode).toBe(200);
+    expect(firstRes.text).toContain("event: usage");
+
+    const profileRes = await request(app)
+      .get("/api/v1/auth/profile")
+      .set("Authorization", `Bearer ${user.accessToken}`);
+    expect(profileRes.statusCode).toBe(200);
+    expect(profileRes.body.tokenUsage).toMatchObject({
+      used: 150,
+      limit: DAILY_TOKEN_LIMIT,
+      remaining: DAILY_TOKEN_LIMIT - 150,
+    });
+
+    // Exhaust the remaining quota
+    await userDao.consumeDailyTokens(user.userId, DAILY_TOKEN_LIMIT);
+
+    const blockedRes = await request(app)
+      .post("/api/v1/chat/conversation")
+      .set("Authorization", `Bearer ${user.accessToken}`)
+      .send({ conversationId: conv._id.toString(), message: "Should block" });
+
+    expect(blockedRes.statusCode).toBe(429);
+    expect(blockedRes.body.message).toContain("15,000 tokens");
+
+    // Simulate previous UTC day -> quota resets to 0
+    await userModel.findByIdAndUpdate(user.userId, {
+      $set: { dailyTokenResetDate: "2020-01-01" },
+    });
+
+    const resetProfile = await request(app)
+      .get("/api/v1/auth/profile")
+      .set("Authorization", `Bearer ${user.accessToken}`);
+    expect(resetProfile.body.tokenUsage).toMatchObject({
+      used: 0,
+      limit: DAILY_TOKEN_LIMIT,
+      remaining: DAILY_TOKEN_LIMIT,
+    });
   });
 });

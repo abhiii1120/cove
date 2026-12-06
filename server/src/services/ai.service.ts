@@ -350,7 +350,12 @@ export type StreamEvent =
         arguments: Record<string, unknown>;
       }[];
     }
-  | { event: "persist_tool"; content: string; toolCallId: string };
+  | { event: "persist_tool"; content: string; toolCallId: string }
+  | { event: "usage"; totalTokens: number };
+
+function estimateFallbackTokens(chars: number): number {
+  return chars > 0 ? Math.max(1, Math.ceil(chars / 4)) : 0;
+}
 
 export async function* streamAssistantResponse({
   messages,
@@ -387,6 +392,7 @@ export async function* streamAssistantResponse({
     );
 
     let fullContent = "";
+    let totalTokens = 0;
     const maxAttempts = 2;
 
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
@@ -394,6 +400,9 @@ export async function* streamAssistantResponse({
         const stream = await fastGeminiModel.stream(lcMessages);
         for await (const chunk of stream) {
           if (signal?.aborted) break;
+          if (chunk.usage_metadata?.total_tokens) {
+            totalTokens += chunk.usage_metadata.total_tokens;
+          }
           if (chunk.text) {
             fullContent += chunk.text;
             yield { event: "token", text: chunk.text };
@@ -415,6 +424,14 @@ export async function* streamAssistantResponse({
               content: fullContent,
               toolCalls: [],
             };
+            const billed =
+              totalTokens ||
+              estimateFallbackTokens(
+                systemPrompt.length + lastUserMessage.length + fullContent.length,
+              );
+            if (billed > 0) {
+              yield { event: "usage", totalTokens: billed };
+            }
           }
           return;
         }
@@ -442,6 +459,14 @@ export async function* streamAssistantResponse({
         content: fullContent,
         toolCalls: [],
       };
+      const billed =
+        totalTokens ||
+        estimateFallbackTokens(
+          systemPrompt.length + lastUserMessage.length + fullContent.length,
+        );
+      if (billed > 0) {
+        yield { event: "usage", totalTokens: billed };
+      }
     }
     return;
   }
@@ -469,13 +494,25 @@ export async function* streamAssistantResponse({
     throw toFriendlyAiError(error);
   }
 
+  let agentTokens = 0;
+  let agentTextChars = 0;
+
   try {
     for await (const [mode, data] of stream) {
       if (signal?.aborted) break;
       if (mode === "messages") {
         const [token] = data;
-        if (token.getType() === "ai" && token.text) {
-          yield { event: "token", text: token.text };
+        if (token.getType() === "ai") {
+          const usageMeta = (
+            token as { usage_metadata?: { total_tokens?: number } }
+          ).usage_metadata;
+          if (typeof usageMeta?.total_tokens === "number") {
+            agentTokens += usageMeta.total_tokens;
+          }
+          if (token.text) {
+            agentTextChars += token.text.length;
+            yield { event: "token", text: token.text };
+          }
         }
       } else if (mode === "values") {
         const currentStateMessages = data.messages as (
@@ -511,9 +548,30 @@ export async function* streamAssistantResponse({
     }
   } catch (error) {
     if (signal?.aborted || (error instanceof Error && error.name === "AbortError")) {
+      const billed =
+        agentTokens ||
+        (agentTextChars > 0
+          ? estimateFallbackTokens(
+              systemPrompt.length + lastUserMessage.length + agentTextChars,
+            )
+          : 0);
+      if (billed > 0) {
+        yield { event: "usage", totalTokens: billed };
+      }
       return;
     }
     console.error("Error during AI agent stream:", error);
     throw toFriendlyAiError(error);
+  }
+
+  const billed =
+    agentTokens ||
+    (agentTextChars > 0
+      ? estimateFallbackTokens(
+          systemPrompt.length + lastUserMessage.length + agentTextChars,
+        )
+      : 0);
+  if (billed > 0) {
+    yield { event: "usage", totalTokens: billed };
   }
 }

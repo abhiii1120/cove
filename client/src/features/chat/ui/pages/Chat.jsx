@@ -12,7 +12,7 @@ import MessageList from "../component/MessageList";
 const ProfileModal = lazy(() => import("../component/ProfileModal"));
 
 const Chat = () => {
-  const { user } = useSelector((state) => state.auth);
+  const { user, tokenUsage } = useSelector((state) => state.auth);
   const {
     handleLogout,
     handleLogoutAll,
@@ -109,6 +109,7 @@ const Chat = () => {
     <div className="flex h-screen w-full bg-[#0D0D0D] text-[#ECECEC]">
       <ChatSidebar
         user={user}
+        tokenUsage={tokenUsage}
         sessions={sessions}
         activeSessionId={activeSession?.id}
         listStatus={listStatus}

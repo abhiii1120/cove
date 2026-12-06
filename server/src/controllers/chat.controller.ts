@@ -1,4 +1,5 @@
 import type { Request, Response } from "express";
+import { StatusCodes } from "http-status-codes";
 import type { RequestMessage } from "../types/chat.js";
 import {
   getConversationTitle,
@@ -9,6 +10,7 @@ import { conversationDao } from "../dao/conversation.dao.js";
 import { messageDao } from "../dao/message.dao.js";
 import { contextDao } from "../dao/context.dao.js";
 import { documentDao } from "../dao/document.dao.js";
+import { DAILY_TOKEN_LIMIT, userDao } from "../dao/user.dao.js";
 import { retrieveRelevantChunks } from "../services/rag.service.js";
 import { getResultFromWeb } from "../services/web.service.js";
 import type { DocumentSource } from "../types/chat.js";
@@ -134,6 +136,15 @@ export const chatController = async (
     throw new BadRequestError("conversationId is required to regenerate");
   }
 
+  const tokenQuota = await userDao.getDailyTokenUsage(user.userId);
+  if (tokenQuota.remaining <= 0) {
+    throw new ApiError(
+      `Daily limit of ${DAILY_TOKEN_LIMIT.toLocaleString()} tokens reached. Your quota resets at midnight UTC.`,
+      "",
+      StatusCodes.TOO_MANY_REQUESTS,
+    );
+  }
+
   let titlePromise: Promise<string | null> | null = null;
   const userMemoryPromise = contextDao
     .readContextByUser({ userId: user.userId })
@@ -229,6 +240,7 @@ export const chatController = async (
   let streamCompleted = false;
   let partialAiContent = "";
   let persistedFinalAi = false;
+  let tokensConsumed = 0;
 
   res.on("close", () => {
     if (!streamCompleted) {
@@ -268,6 +280,8 @@ export const chatController = async (
           conversation: conversationId,
           toolCallId: item.toolCallId,
         });
+      } else if (item.event === "usage") {
+        tokensConsumed += item.totalTokens;
       }
     }
 
@@ -285,6 +299,15 @@ export const chatController = async (
     }
 
     streamCompleted = true;
+
+    if (tokensConsumed > 0) {
+      const updatedQuota = await userDao
+        .consumeDailyTokens(user.userId, tokensConsumed)
+        .catch(() => null);
+      if (updatedQuota && !abortController.signal.aborted && !res.writableEnded) {
+        res.write(`event: usage\ndata: ${JSON.stringify(updatedQuota)}\n\n`);
+      }
+    }
 
     if (!abortController.signal.aborted && titlePromise) {
       const updatedTitle = await titlePromise;

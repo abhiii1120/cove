@@ -14,6 +14,7 @@ import {
 
 export default function ChatSidebar({
   user,
+  tokenUsage,
   sessions,
   activeSessionId,
   listStatus,
@@ -290,6 +291,37 @@ export default function ChatSidebar({
         <div className="relative border-t border-white/8 p-2">
           {menuOpen && (
             <div className="absolute right-2 bottom-full left-2 mb-2 overflow-hidden rounded-xl border border-white/10 bg-[#262626] p-1 shadow-xl shadow-black/50">
+              {tokenUsage && (
+                <div className="mb-1 border-b border-white/[0.08] px-3 py-2">
+                  <div className="flex items-center justify-between text-[11px]">
+                    <span className="text-white/55">Daily tokens</span>
+                    <span className="font-medium text-white/90">
+                      {tokenUsage.used.toLocaleString()} /{" "}
+                      {tokenUsage.limit.toLocaleString()}
+                    </span>
+                  </div>
+                  <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-white/10">
+                    <div
+                      className={`h-full rounded-full transition-all duration-300 ${
+                        tokenUsage.remaining === 0
+                          ? "bg-red-500"
+                          : tokenUsage.used / (tokenUsage.limit || 1) >= 0.8
+                            ? "bg-amber-400"
+                            : "bg-blue-500"
+                      }`}
+                      style={{
+                        width: `${Math.min(
+                          100,
+                          Math.round(
+                            (tokenUsage.used / (tokenUsage.limit || 1)) * 100,
+                          ),
+                        )}%`,
+                      }}
+                    />
+                  </div>
+                </div>
+              )}
+
               <button
                 type="button"
                 onClick={() => {

@@ -73,4 +73,14 @@ describe("ChatSidebar", () => {
       sampleSessions[1],
     );
   });
+
+  test("displays daily token meter inside user menu when tokenUsage is provided", () => {
+    renderSidebar({
+      tokenUsage: { used: 3250, limit: 15000, remaining: 11750 },
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /Abhinay Mhatre/i }));
+    expect(screen.getByText("Daily tokens")).toBeInTheDocument();
+    expect(screen.getByText(/3,250\s*\/\s*15,000/)).toBeInTheDocument();
+  });
 });

@@ -81,6 +81,7 @@ export const chatService = {
       onChunk,
       onTitle,
       onSources,
+      onUsage,
       images,
       webSearch,
       regenerate,
@@ -179,6 +180,16 @@ export const chatService = {
           continue;
         }
 
+        if (eventType === "usage") {
+          try {
+            const parsed = JSON.parse(rawData);
+            if (parsed && typeof parsed.used === "number") onUsage?.(parsed);
+          } catch {
+            // ignore malformed usage event
+          }
+          continue;
+        }
+
         if (rawData === "[DONE]") {
           continue;
         }
@@ -190,8 +201,10 @@ export const chatService = {
           text = rawData;
         }
 
-        content += text;
-        onChunk?.(text);
+        if (typeof text === "string") {
+          content += text;
+          onChunk?.(text);
+        }
       }
     }
 

@@ -10,6 +10,7 @@ import {
 
 const initialState = {
   user: null,
+  tokenUsage: null,
   accessToken: null,
   isAuthenticated: false,
   initialized: false,
@@ -24,8 +25,12 @@ let authSlice = createSlice({
     tokenUpdated(state, action) {
       state.accessToken = action.payload.accessToken;
       state.user = action.payload.user ?? state.user;
+      state.tokenUsage = action.payload.tokenUsage ?? state.tokenUsage;
       state.isAuthenticated = true;
       state.initialized = true;
+    },
+    tokenUsageUpdated(state, action) {
+      state.tokenUsage = action.payload;
     },
     clearAuthError(state) {
       state.error = null;
@@ -37,6 +42,7 @@ let authSlice = createSlice({
       .addCase(refresh.fulfilled, (state, action) => {
         state.accessToken = action.payload.accessToken;
         state.user = action.payload.user ?? state.user;
+        state.tokenUsage = action.payload.tokenUsage ?? state.tokenUsage;
         state.isAuthenticated = true;
         state.initialized = true;
       })
@@ -48,6 +54,7 @@ let authSlice = createSlice({
         }
         state.accessToken = action.payload.accessToken;
         state.user = action.payload.user;
+        state.tokenUsage = action.payload.tokenUsage ?? state.tokenUsage;
         state.isAuthenticated = true;
         state.initialized = true;
       })
@@ -86,6 +93,7 @@ let authSlice = createSlice({
         (state, action) => {
           state.loading = false;
           state.user = action.payload.user;
+          state.tokenUsage = action.payload.tokenUsage ?? state.tokenUsage;
           state.accessToken = action.payload.accessToken;
           state.isAuthenticated = true;
           state.initialized = true;
@@ -103,7 +111,8 @@ let authSlice = createSlice({
   },
 });
 
-export const { tokenUpdated, clearAuthError } = authSlice.actions;
+export const { tokenUpdated, tokenUsageUpdated, clearAuthError } =
+  authSlice.actions;
 export default authSlice.reducer;
 
 export { register, login } from "./authThunk";

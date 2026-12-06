@@ -41,6 +41,14 @@ const userSchema = new Schema(
       type: Date,
       default: null,
     },
+    dailyTokensUsed: {
+      type: Number,
+      default: 0,
+    },
+    dailyTokenResetDate: {
+      type: String,
+      default: () => new Date().toISOString().slice(0, 10),
+    },
   },
   {
     timestamps: true,
