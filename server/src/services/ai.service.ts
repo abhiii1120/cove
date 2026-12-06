@@ -37,12 +37,38 @@ type GenerativeStreamClient = {
   generateContent?: (...args: unknown[]) => Promise<{ response?: unknown }>;
 };
 
+function chunkHasOutput(chunk: unknown): boolean {
+  if (!chunk || typeof chunk !== "object") return false;
+  const candidates = (
+    chunk as {
+      candidates?: Array<{
+        content?: {
+          parts?: Array<{
+            text?: string;
+            functionCall?: unknown;
+            thought?: boolean;
+          }>;
+        };
+      }>;
+    }
+  ).candidates;
+  if (!Array.isArray(candidates)) return false;
+  return candidates.some((c) =>
+    c.content?.parts?.some(
+      (p) =>
+        (!p.thought && typeof p.text === "string" && p.text.length > 0) ||
+        Boolean(p.functionCall),
+    ),
+  );
+}
+
 /**
  * `@google/generative-ai` tees the HTTP stream into `stream` and `response`,
  * while `@langchain/google-genai` only awaits `stream`. Attach a catch handler
  * to `response` so stream parse/abort errors never become unhandled rejections
- * that crash the Node process, and fall back once to non-streaming JSON
- * (`generateContent`) if SSE parsing fails before any chunk is received.
+ * that crash the Node process, fall back once to non-streaming JSON
+ * (`generateContent`) if SSE parsing fails before any output is emitted,
+ * and finish gracefully if a trailing EOF parse error happens after output.
  */
 function guardGeminiModelStream(
   model: ChatGoogleGenerativeAI,
@@ -71,31 +97,41 @@ function guardGeminiModelStream(
       ?.signal;
 
     const safeStream = (async function* () {
-      let chunksYielded = 0;
+      let hasEmittedOutput = false;
       try {
         for await (const chunk of result.stream) {
-          chunksYielded += 1;
+          if (chunkHasOutput(chunk)) {
+            hasEmittedOutput = true;
+          }
           yield chunk;
         }
       } catch (error) {
         const rawMessage =
           error instanceof Error ? error.message : String(error);
-        const canFallback =
-          chunksYielded === 0 &&
-          !requestSignal?.aborted &&
-          STREAM_RETRY_PATTERN.test(rawMessage);
 
-        if (!canFallback) {
+        if (requestSignal?.aborted || !STREAM_RETRY_PATTERN.test(rawMessage)) {
           throw error;
         }
 
-        console.warn(
-          `Gemini SSE stream failed before first chunk (${rawMessage}); falling back to non-streaming generateContent.`,
-        );
-        const fallback = await originalGenerateContent(...args);
-        if (fallback?.response) {
-          yield fallback.response;
+        if (hasEmittedOutput && /failed to parse stream/i.test(rawMessage)) {
+          console.warn(
+            `Gemini SSE stream ended with trailing parse error after output (${rawMessage}); completing stream cleanly.`,
+          );
+          return;
         }
+
+        if (!hasEmittedOutput) {
+          console.warn(
+            `Gemini SSE stream failed before output (${rawMessage}); falling back to non-streaming generateContent.`,
+          );
+          const fallback = await originalGenerateContent(...args);
+          if (fallback?.response) {
+            yield fallback.response;
+          }
+          return;
+        }
+
+        throw error;
       }
     })();
 
