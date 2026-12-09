@@ -27,6 +27,16 @@ const sessionSlice = createSlice({
       state.sessions = action.payload;
     },
     createLocalSession(state, action) {
+      const existingEmpty = state.sessions.find(
+        (item) =>
+          item.isLocal &&
+          (!item.messages || item.messages.length === 0) &&
+          (!item.documents || item.documents.length === 0),
+      );
+      if (existingEmpty) {
+        state.activeSessionId = existingEmpty.id;
+        return;
+      }
       state.sessions.unshift(action.payload);
       state.activeSessionId = action.payload.id;
     },
