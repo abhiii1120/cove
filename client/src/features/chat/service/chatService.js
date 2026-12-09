@@ -73,6 +73,28 @@ export const chatService = {
   deleteDocument(documentId) {
     return httpClient.delete(`/chat/documents/${documentId}`);
   },
+  async downloadPdf({ title, content, fileName }) {
+    const res = await httpClient.post(
+      "/chat/pdf",
+      { title, content, fileName },
+      { responseType: "blob" },
+    );
+    const blob = new Blob([res.data], { type: "application/pdf" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download =
+      fileName ||
+      `${(title || "cove-document")
+        .trim()
+        .replace(/[^a-zA-Z0-9\s-_]/g, "")
+        .replace(/\s+/g, "_")
+        .slice(0, 60) || "cove-document"}.pdf`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  },
   async sendMessageStream(
     message,
     conversationId,
@@ -81,9 +103,13 @@ export const chatService = {
       onChunk,
       onTitle,
       onSources,
+      onImages,
+      onPdf,
       onUsage,
       images,
       webSearch,
+      generateImage,
+      generatePdf,
       regenerate,
       signal,
     } = {},
@@ -94,6 +120,8 @@ export const chatService = {
         ...(conversationId ? { conversationId } : {}),
         ...(images?.length ? { images } : {}),
         ...(webSearch ? { webSearch: true } : {}),
+        ...(generateImage ? { generateImage: true } : {}),
+        ...(generatePdf ? { generatePdf: true } : {}),
         ...(regenerate ? { regenerate: true } : {}),
       },
       signal,
@@ -176,6 +204,26 @@ export const chatService = {
             if (Array.isArray(parsed)) onSources?.(parsed);
           } catch {
             // ignore malformed sources event
+          }
+          continue;
+        }
+
+        if (eventType === "images") {
+          try {
+            const parsed = JSON.parse(rawData);
+            if (Array.isArray(parsed)) onImages?.(parsed);
+          } catch {
+            // ignore malformed images event
+          }
+          continue;
+        }
+
+        if (eventType === "pdf") {
+          try {
+            const parsed = JSON.parse(rawData);
+            if (Array.isArray(parsed)) onPdf?.(parsed);
+          } catch {
+            // ignore malformed pdf event
           }
           continue;
         }

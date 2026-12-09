@@ -339,6 +339,94 @@ export async function getConversationTitle({
   }
 }
 
+const pdfDocumentSchema = z.object({
+  title: z
+    .string()
+    .max(100)
+    .describe("Concise, clear title for the PDF document"),
+  summary: z
+    .string()
+    .describe(
+      "Brief friendly message to show in chat confirming the PDF was created",
+    ),
+  documentContent: z
+    .string()
+    .describe(
+      "Full well-structured Markdown content for the PDF document, including headings, bullet points, and clear sections",
+    ),
+});
+
+export type GeneratedPdfContent = {
+  title: string;
+  summary: string;
+  documentContent: string;
+  totalTokens: number;
+};
+
+/**
+ * Generates structured PDF document content from the conversation context
+ * (either formatting a previous AI answer or writing a new document).
+ */
+export async function generatePdfDocumentContent({
+  messages,
+  userMemory,
+  retrievedChunks = [],
+  webSearchResult,
+}: {
+  messages: MongoMessage[];
+  userMemory?: string;
+  retrievedChunks?: RetrievedChunk[];
+  webSearchResult?: string;
+}): Promise<GeneratedPdfContent> {
+  const systemPrompt = [
+    buildSystemPrompt(userMemory, false, retrievedChunks, webSearchResult),
+    "PDF Generation Task: The user wants a downloadable PDF document. If they refer to previous information in the conversation (e.g. 'make a pdf of it', 'export that as pdf'), format and organize that information cleanly into `documentContent` using Markdown headings (#, ##), bullet points, and clear paragraphs. If they ask for a new topic, write comprehensive, well-structured Markdown content in `documentContent`. Keep `summary` concise (1-2 sentences) for the chat reply.",
+  ].join("\n\n");
+
+  const lcMessages = toLangChainMessages(
+    trimRecentMessages(messages, false),
+    systemPrompt,
+  );
+  const structuredModel = fastGeminiModel.withStructuredOutput(pdfDocumentSchema);
+
+  try {
+    const response = await structuredModel.invoke(lcMessages);
+    const title = response?.title?.trim() || "Cove Document";
+    const documentContent = response?.documentContent?.trim() || "";
+    const summary =
+      response?.summary?.trim() ||
+      `I've created **${title}** as a PDF for you.`;
+
+    if (!documentContent) {
+      const lastAi = [...messages]
+        .reverse()
+        .find((m) => m.author === "ai" && m.content.trim().length > 0);
+      const fallbackContent =
+        lastAi?.content || "No content available for this PDF.";
+      return {
+        title,
+        summary,
+        documentContent: fallbackContent,
+        totalTokens: estimateFallbackTokens(
+          systemPrompt.length + fallbackContent.length,
+        ),
+      };
+    }
+
+    return {
+      title,
+      summary,
+      documentContent,
+      totalTokens: estimateFallbackTokens(
+        systemPrompt.length + documentContent.length + summary.length,
+      ),
+    };
+  } catch (error) {
+    console.error("Failed to generate PDF document content:", error);
+    throw toFriendlyAiError(error);
+  }
+}
+
 export type StreamEvent =
   | { event: "token"; text: string }
   | {

@@ -81,6 +81,8 @@ export let useChat = () => {
         localSessionId: activeSession?.isLocal ? activeSession.id : undefined,
         images: options.images,
         webSearch: options.webSearch,
+        generateImage: options.generateImage,
+        generatePdf: options.generatePdf,
       }),
     ).unwrap();
 
@@ -118,6 +120,8 @@ export let useChat = () => {
         message: "",
         conversationId: activeSession.id,
         webSearch: options.webSearch,
+        generateImage: options.generateImage,
+        generatePdf: options.generatePdf,
         regenerate: true,
       }),
     ).unwrap();

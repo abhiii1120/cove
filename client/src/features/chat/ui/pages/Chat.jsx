@@ -41,6 +41,10 @@ const Chat = () => {
     removeAttachedImage,
     webSearchMode,
     setWebSearchMode,
+    imageGenMode,
+    setImageGenMode,
+    pdfGenMode,
+    setPdfGenMode,
     attachmentError,
     clearAttachmentError,
     uploadingFileName,
@@ -71,7 +75,7 @@ const Chat = () => {
     e.preventDefault();
     const content = message.trim();
     if (
-      (!content && attachedImages.length === 0) ||
+      (!content && attachedImages.length === 0 && !pdfGenMode) ||
       sendStatus === "loading" ||
       uploadStatus === "loading"
     ) {
@@ -86,6 +90,8 @@ const Chat = () => {
       await sendMessage(content, {
         images: imagesToSend,
         webSearch: webSearchMode,
+        generateImage: imageGenMode,
+        generatePdf: pdfGenMode,
       });
     } catch {
       setMessage(content);
@@ -196,8 +202,35 @@ const Chat = () => {
           attachedImages={attachedImages}
           attachedDocuments={attachedDocuments}
           webSearchMode={webSearchMode}
-          onToggleWebSearch={() => setWebSearchMode((prev) => !prev)}
+          onToggleWebSearch={() => {
+            setWebSearchMode((prev) => {
+              const next = !prev;
+              if (next) setImageGenMode(false);
+              return next;
+            });
+          }}
           onDisableWebSearch={() => setWebSearchMode(false)}
+          imageGenMode={imageGenMode}
+          onToggleImageGen={() => {
+            setImageGenMode((prev) => {
+              const next = !prev;
+              if (next) {
+                setWebSearchMode(false);
+                setPdfGenMode(false);
+              }
+              return next;
+            });
+          }}
+          onDisableImageGen={() => setImageGenMode(false)}
+          pdfGenMode={pdfGenMode}
+          onTogglePdfGen={() => {
+            setPdfGenMode((prev) => {
+              const next = !prev;
+              if (next) setImageGenMode(false);
+              return next;
+            });
+          }}
+          onDisablePdfGen={() => setPdfGenMode(false)}
           sendStatus={sendStatus}
           uploadStatus={uploadStatus}
           uploadingFileName={uploadingFileName}

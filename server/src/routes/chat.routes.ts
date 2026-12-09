@@ -2,6 +2,7 @@ import { Router } from "express";
 import {
   conversationIdValidation,
   documentIdValidation,
+  exportPdfValidation,
   renameConversationValidation,
   sendMessageValidation,
 } from "../validations/chat.validation.js";
@@ -19,6 +20,7 @@ import {
   uploadDocument,
   uploadMiddleware,
 } from "../controllers/document.controller.js";
+import { exportPdfController } from "../controllers/pdf.controller.js";
 import { authUserMiddleware } from "../middlewares/auth-user.js";
 import {
   chatRateLimiter,
@@ -79,6 +81,14 @@ chatRouter.delete(
   documentIdValidation,
   validateRequest,
   asyncHandler(deleteDocument),
+);
+
+chatRouter.post(
+  "/pdf",
+  authUserMiddleware,
+  exportPdfValidation,
+  validateRequest,
+  asyncHandler(exportPdfController),
 );
 
 export { chatRouter };

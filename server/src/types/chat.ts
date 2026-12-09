@@ -4,11 +4,19 @@ export type ImageAttachment = {
   name?: string | null;
 };
 
+export type PdfAttachment = {
+  fileName: string;
+  title: string;
+  content: string;
+};
+
 export type RequestMessage = {
   message?: string;
   conversationId?: string;
   webSearch?: boolean;
   regenerate?: boolean;
+  generateImage?: boolean;
+  generatePdf?: boolean;
   images?: ImageAttachment[];
 };
 
@@ -33,6 +41,7 @@ export type Message = {
   toolCallId?: string | null;
   sources?: DocumentSource[];
   images?: ImageAttachment[];
+  pdfs?: PdfAttachment[];
 };
 
 export type MongoMessage = Message & {

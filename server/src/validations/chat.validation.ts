@@ -12,7 +12,8 @@ export const sendMessageValidation = [
       const text = typeof value === "string" ? value.trim() : "";
       const images = Array.isArray(req.body?.images) ? req.body.images : [];
       const regenerate = Boolean(req.body?.regenerate);
-      if (!text && images.length === 0 && !regenerate) {
+      const generatePdf = Boolean(req.body?.generatePdf);
+      if (!text && images.length === 0 && !regenerate && !generatePdf) {
         throw new Error("Message or an image attachment is required");
       }
       return true;
@@ -22,7 +23,8 @@ export const sendMessageValidation = [
       typeof req.body?.message === "string" ? req.body.message.trim() : "";
     const images = Array.isArray(req.body?.images) ? req.body.images : [];
     const regenerate = Boolean(req.body?.regenerate);
-    if (!text && images.length === 0 && !regenerate) {
+    const generatePdf = Boolean(req.body?.generatePdf);
+    if (!text && images.length === 0 && !regenerate && !generatePdf) {
       throw new Error("Message or an image attachment is required");
     }
     return true;
@@ -41,6 +43,14 @@ export const sendMessageValidation = [
     .optional()
     .isBoolean()
     .withMessage("regenerate must be a boolean"),
+  body("generateImage")
+    .optional()
+    .isBoolean()
+    .withMessage("generateImage must be a boolean"),
+  body("generatePdf")
+    .optional()
+    .isBoolean()
+    .withMessage("generatePdf must be a boolean"),
   body("images")
     .optional()
     .isArray({ max: 3 })
@@ -85,4 +95,24 @@ export const renameConversationValidation = [
     .trim()
     .isLength({ min: 1, max: 80 })
     .withMessage("Title must be between 1 and 80 characters"),
+];
+
+export const exportPdfValidation = [
+  body("content")
+    .isString()
+    .trim()
+    .isLength({ min: 1 })
+    .withMessage("PDF content is required"),
+  body("title")
+    .optional()
+    .isString()
+    .trim()
+    .isLength({ max: 120 })
+    .withMessage("Title must be 120 characters or fewer"),
+  body("fileName")
+    .optional()
+    .isString()
+    .trim()
+    .isLength({ max: 120 })
+    .withMessage("File name must be 120 characters or fewer"),
 ];

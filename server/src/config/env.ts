@@ -19,6 +19,8 @@ export const env: AppEnv = {
   refreshCookieName: process.env.REFRESH_COOKIE_NAME ?? "refreshToken",
   geminiApiKey: required("GEMINI_API_KEY"),
   geminiModel: process.env.GEMINI_MODEL ?? "gemini-3.5-flash-lite",
+  geminiImageModel:
+    process.env.GEMINI_IMAGE_MODEL ?? "gemini-2.5-flash-image",
   tvlyApiKey: required("TVLY_API_KEY"),
   langsmithapikey: required("LANGSMITH_API_KEY"),
   cookieSecure: process.env.COOKIE_SECURE

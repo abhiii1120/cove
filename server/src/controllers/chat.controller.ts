@@ -2,9 +2,18 @@ import type { Request, Response } from "express";
 import { StatusCodes } from "http-status-codes";
 import type { RequestMessage } from "../types/chat.js";
 import {
+  generatePdfDocumentContent,
   getConversationTitle,
   streamAssistantResponse,
 } from "../services/ai.service.js";
+import {
+  detectImageIntent,
+  generateOrEditImage,
+} from "../services/image.service.js";
+import {
+  detectPdfIntent,
+  sanitizePdfFileName,
+} from "../services/pdf.service.js";
 import unauthorizedError from "../utils/errors/unauthorized.js";
 import { conversationDao } from "../dao/conversation.dao.js";
 import { messageDao } from "../dao/message.dao.js";
@@ -100,6 +109,7 @@ export const getConversation = async (req: Request, res: Response) => {
         content: message.content,
         sources: message.sources ?? [],
         images: message.images ?? [],
+        pdfs: message.pdfs ?? [],
         createdAt: message.createdAt,
       })),
     },
@@ -123,7 +133,15 @@ export const chatController = async (
   const images = Array.isArray(req.body.images) ? req.body.images : [];
   const webSearch = Boolean(req.body.webSearch);
   const regenerate = Boolean(req.body.regenerate);
-  let message = rawText || "Analyze the attached image(s).";
+  const generateImage = Boolean(req.body.generateImage);
+  const generatePdf = Boolean(req.body.generatePdf);
+  let message =
+    rawText ||
+    (generateImage
+      ? "Generate a creative image."
+      : generatePdf
+        ? "Create a PDF summary of our conversation."
+        : "Analyze the attached image(s).");
 
   let conversationTitle: string;
   const user = req.user;
@@ -249,39 +267,122 @@ export const chatController = async (
   });
 
   try {
-    for await (const item of streamAssistantResponse({
-      messages,
-      userId: user.userId,
-      ...(userMemory ? { userMemory } : {}),
-      retrievedChunks,
-      ...(webSearchResult ? { webSearchResult } : {}),
-      signal: abortController.signal,
-    })) {
-      if (abortController.signal.aborted) break;
+    const latestHistoryImages =
+      images.length > 0
+        ? images
+        : ([...messages]
+            .reverse()
+            .find((m) => m.images && m.images.length > 0)?.images ?? []);
 
-      if (item.event === "token") {
-        partialAiContent += item.text;
-        res.write(`data: ${JSON.stringify(item.text)}\n\n`);
-      } else if (item.event === "persist_ai") {
+    const referencesExistingImage =
+      /\b(edit|modify|change|replace|remove|add|turn|transform|restyle|colorize|make\s+(it|this|that|the\s+(image|photo|picture))|previous\s+(image|photo|picture))\b/i.test(
+        message,
+      );
+
+    const shouldGenerateImage =
+      generateImage ||
+      (!generatePdf &&
+        detectImageIntent(message, latestHistoryImages.length > 0));
+    const shouldGeneratePdf =
+      !shouldGenerateImage && (generatePdf || detectPdfIntent(message));
+
+    if (shouldGenerateImage) {
+      const inputImages =
+        images.length > 0
+          ? images
+          : referencesExistingImage
+            ? latestHistoryImages
+            : [];
+
+      const imageResult = await generateOrEditImage({
+        prompt: message,
+        inputImages,
+        signal: abortController.signal,
+      });
+
+      if (!abortController.signal.aborted) {
+        partialAiContent = imageResult.text;
+        res.write(`data: ${JSON.stringify(imageResult.text)}\n\n`);
+        if (imageResult.images.length > 0) {
+          res.write(
+            `event: images\ndata: ${JSON.stringify(imageResult.images)}\n\n`,
+          );
+        }
         persistedFinalAi = true;
         await messageDao.createMessage({
-          content: item.content,
+          content: imageResult.text,
           author: "ai",
           conversation: conversationId,
-          toolCalls: item.toolCalls,
-          ...(item.toolCalls.length === 0 && sources.length > 0
-            ? { sources }
+          toolCalls: [],
+          ...(imageResult.images.length > 0
+            ? { images: imageResult.images }
             : {}),
         });
-      } else if (item.event === "persist_tool") {
+        tokensConsumed += imageResult.totalTokens;
+      }
+    } else if (shouldGeneratePdf) {
+      const pdfResult = await generatePdfDocumentContent({
+        messages,
+        ...(userMemory ? { userMemory } : {}),
+        retrievedChunks,
+        ...(webSearchResult ? { webSearchResult } : {}),
+      });
+
+      if (!abortController.signal.aborted) {
+        const pdfAttachment = {
+          fileName: sanitizePdfFileName(pdfResult.title),
+          title: pdfResult.title,
+          content: pdfResult.documentContent,
+        };
+        partialAiContent = pdfResult.summary;
+        res.write(`data: ${JSON.stringify(pdfResult.summary)}\n\n`);
+        res.write(`event: pdf\ndata: ${JSON.stringify([pdfAttachment])}\n\n`);
+        persistedFinalAi = true;
         await messageDao.createMessage({
-          content: item.content,
-          author: "tool",
+          content: pdfResult.summary,
+          author: "ai",
           conversation: conversationId,
-          toolCallId: item.toolCallId,
+          toolCalls: [],
+          pdfs: [pdfAttachment],
+          ...(sources.length > 0 ? { sources } : {}),
         });
-      } else if (item.event === "usage") {
-        tokensConsumed += item.totalTokens;
+        tokensConsumed += pdfResult.totalTokens;
+      }
+    } else {
+      for await (const item of streamAssistantResponse({
+        messages,
+        userId: user.userId,
+        ...(userMemory ? { userMemory } : {}),
+        retrievedChunks,
+        ...(webSearchResult ? { webSearchResult } : {}),
+        signal: abortController.signal,
+      })) {
+        if (abortController.signal.aborted) break;
+
+        if (item.event === "token") {
+          partialAiContent += item.text;
+          res.write(`data: ${JSON.stringify(item.text)}\n\n`);
+        } else if (item.event === "persist_ai") {
+          persistedFinalAi = true;
+          await messageDao.createMessage({
+            content: item.content,
+            author: "ai",
+            conversation: conversationId,
+            toolCalls: item.toolCalls,
+            ...(item.toolCalls.length === 0 && sources.length > 0
+              ? { sources }
+              : {}),
+          });
+        } else if (item.event === "persist_tool") {
+          await messageDao.createMessage({
+            content: item.content,
+            author: "tool",
+            conversation: conversationId,
+            toolCallId: item.toolCallId,
+          });
+        } else if (item.event === "usage") {
+          tokensConsumed += item.totalTokens;
+        }
       }
     }
 

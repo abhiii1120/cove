@@ -14,6 +14,7 @@ class MessageDao {
       toolCalls,
       sources,
       images,
+      pdfs,
     } = messageData;
 
     const message = await messageModel.create({
@@ -24,6 +25,7 @@ class MessageDao {
       toolCalls,
       ...(sources?.length ? { sources } : {}),
       ...(images?.length ? { images } : {}),
+      ...(pdfs?.length ? { pdfs } : {}),
     });
     return message;
   }
@@ -54,6 +56,11 @@ class MessageDao {
         dataUrl: img.dataUrl ?? "",
         mimeType: img.mimeType ?? "image/png",
         name: img.name ?? null,
+      })),
+      pdfs: message.pdfs?.map((pdf) => ({
+        fileName: pdf.fileName ?? "cove-document.pdf",
+        title: pdf.title ?? "Cove Document",
+        content: pdf.content ?? "",
       })),
     }));
   }

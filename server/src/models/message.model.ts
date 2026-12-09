@@ -44,6 +44,13 @@ const messageSchema = new Schema(
         name: String,
       },
     ],
+    pdfs: [
+      {
+        fileName: String,
+        title: String,
+        content: String,
+      },
+    ],
   },
   {
     timestamps: true,
