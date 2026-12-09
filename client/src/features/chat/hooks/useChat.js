@@ -57,6 +57,17 @@ export let useChat = () => {
 
 
   const createSession = (title = "New Chat") => {
+    const existingEmpty = sessions.find(
+      (item) =>
+        item.isLocal &&
+        (!item.messages || item.messages.length === 0) &&
+        (!item.documents || item.documents.length === 0),
+    );
+    if (existingEmpty) {
+      dispatch(setActiveSession(existingEmpty.id));
+      return existingEmpty;
+    }
+
     const session = {
       id: generateId(),
       title,
