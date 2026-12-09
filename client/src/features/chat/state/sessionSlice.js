@@ -128,6 +128,30 @@ const sessionSlice = createSlice({
         aiMessage.sources = sources;
       }
     },
+    streamImagesAttached(state, action) {
+      const { aiMessageId, images } = action.payload;
+      const session = state.sessions.find(
+        (item) => item.id === state.activeSessionId,
+      );
+      const aiMessage = session?.messages?.find(
+        (item) => item.id === aiMessageId,
+      );
+      if (aiMessage) {
+        aiMessage.images = images;
+      }
+    },
+    streamPdfsAttached(state, action) {
+      const { aiMessageId, pdfs } = action.payload;
+      const session = state.sessions.find(
+        (item) => item.id === state.activeSessionId,
+      );
+      const aiMessage = session?.messages?.find(
+        (item) => item.id === aiMessageId,
+      );
+      if (aiMessage) {
+        aiMessage.pdfs = pdfs;
+      }
+    },
     clearSessions() {
       return { ...initialState };
     },
@@ -361,6 +385,8 @@ export const {
   setActiveSession,
   streamOptimisticStarted,
   streamSourcesAttached,
+  streamImagesAttached,
+  streamPdfsAttached,
   streamStarted,
   streamChunkAppended,
   clearSessions,

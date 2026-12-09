@@ -21,6 +21,8 @@ function readFileAsDataUrl(file) {
 export function useChatAttachments({ uploadDocument, uploadStatus }) {
   const [attachedImages, setAttachedImages] = useState([]);
   const [webSearchMode, setWebSearchMode] = useState(false);
+  const [imageGenMode, setImageGenMode] = useState(false);
+  const [pdfGenMode, setPdfGenMode] = useState(false);
   const [attachmentError, setAttachmentError] = useState("");
   const [uploadingFileName, setUploadingFileName] = useState("");
 
@@ -109,6 +111,10 @@ export function useChatAttachments({ uploadDocument, uploadStatus }) {
     removeAttachedImage,
     webSearchMode,
     setWebSearchMode,
+    imageGenMode,
+    setImageGenMode,
+    pdfGenMode,
+    setPdfGenMode,
     attachmentError,
     setAttachmentError,
     clearAttachmentError,

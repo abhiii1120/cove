@@ -9,6 +9,7 @@ export type AppEnv = {
     refreshCookieName:string,
     geminiApiKey:string,
     geminiModel:string,
+    geminiImageModel:string,
     tvlyApiKey:string,
     langsmithapikey:string,
     cookieSecure:boolean,

@@ -18,6 +18,12 @@ function renderComposer(overrides = {}) {
     webSearchMode: false,
     onToggleWebSearch: vi.fn(),
     onDisableWebSearch: vi.fn(),
+    imageGenMode: false,
+    onToggleImageGen: vi.fn(),
+    onDisableImageGen: vi.fn(),
+    pdfGenMode: false,
+    onTogglePdfGen: vi.fn(),
+    onDisablePdfGen: vi.fn(),
     sendStatus: "idle",
     uploadStatus: "idle",
     uploadingFileName: "",
@@ -84,5 +90,59 @@ describe("ChatComposer", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Remove spec.pdf" }));
     expect(props.onRemoveDocument).toHaveBeenCalledWith("doc-1");
+  });
+
+  test("toggles Create image and Create PDF from + menu and renders mode chips", () => {
+    const { props } = renderComposer();
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Open attachment and tool menu" }),
+    );
+
+    const imageToggle = screen.getByRole("menuitemcheckbox", {
+      name: /Create image/i,
+    });
+    fireEvent.click(imageToggle);
+    expect(props.onToggleImageGen).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Open attachment and tool menu" }),
+    );
+    const pdfToggle = screen.getByRole("menuitemcheckbox", {
+      name: /Create PDF/i,
+    });
+    fireEvent.click(pdfToggle);
+    expect(props.onTogglePdfGen).toHaveBeenCalledTimes(1);
+  });
+
+  test("renders Edit image chip when imageGenMode is active with attached images", () => {
+    const { props } = renderComposer({
+      imageGenMode: true,
+      attachedImages: [
+        { dataUrl: "data:image/png;base64,AAA=", name: "base.png" },
+      ],
+    });
+
+    expect(screen.getByText("Edit image")).toBeInTheDocument();
+    expect(
+      screen.getByPlaceholderText("Describe how to edit the attached image(s)..."),
+    ).toBeInTheDocument();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Disable image generation" }),
+    );
+    expect(props.onDisableImageGen).toHaveBeenCalledTimes(1);
+  });
+
+  test("renders Create PDF chip and allows submitting empty prompt in PDF mode", () => {
+    const { props } = renderComposer({ pdfGenMode: true });
+
+    expect(screen.getByText("Create PDF")).toBeInTheDocument();
+    const sendBtn = screen.getByRole("button", { name: "Send message" });
+    expect(sendBtn).not.toBeDisabled();
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Disable PDF generation" }),
+    );
+    expect(props.onDisablePdfGen).toHaveBeenCalledTimes(1);
   });
 });

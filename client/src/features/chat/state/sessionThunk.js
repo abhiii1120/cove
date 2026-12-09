@@ -5,7 +5,9 @@ import { chatService } from "../service/chatService";
 import {
   sessionTitleUpdated,
   streamChunkAppended,
+  streamImagesAttached,
   streamOptimisticStarted,
+  streamPdfsAttached,
   streamSourcesAttached,
   streamStarted,
   streamFinished,
@@ -68,12 +70,20 @@ export const sendChatMessage = createAsyncThunk(
       localSessionId,
       images = [],
       webSearch = false,
+      generateImage = false,
+      generatePdf = false,
       regenerate = false,
     },
     { dispatch, rejectWithValue },
   ) => {
     const now = new Date().toISOString();
-    const displayText = message?.trim() || "Analyze the attached image(s).";
+    const displayText =
+      message?.trim() ||
+      (generateImage
+        ? "Generate a creative image."
+        : generatePdf
+          ? "Create a PDF summary of our conversation."
+          : "Analyze the attached image(s).");
     const userMessage = {
       id: generateId(),
       author: "user",
@@ -111,6 +121,8 @@ export const sendChatMessage = createAsyncThunk(
       await chatService.sendMessageStream(message, conversationId, {
         images,
         webSearch,
+        generateImage,
+        generatePdf,
         regenerate,
         signal: controller.signal,
         onStart: ({ conversationId: serverConversationId, title }) => {
@@ -135,6 +147,14 @@ export const sendChatMessage = createAsyncThunk(
         },
         onSources: (sources) => {
           dispatch(streamSourcesAttached({ aiMessageId, sources }));
+        },
+        onImages: (generatedImages) => {
+          dispatch(
+            streamImagesAttached({ aiMessageId, images: generatedImages }),
+          );
+        },
+        onPdf: (pdfs) => {
+          dispatch(streamPdfsAttached({ aiMessageId, pdfs }));
         },
         onUsage: (usage) => {
           dispatch(tokenUsageUpdated(usage));
