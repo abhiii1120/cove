@@ -50,11 +50,13 @@ An intelligent, full-stack conversational AI platform built with **React 19**, *
 
 ### 💬 Rich Chat Experience
 - **Server-Sent Events (SSE) Streaming**: Low-latency typing stream with real-time markdown parsing, syntax highlighting (`rehype-highlight`), and mid-stream Stop/Regenerate controls.
+- **AI Image Generation & Editing (Text-to-Image & Image-to-Image)**: Generate new images from text prompts or edit attached/previous images using `gemini-2.5-flash-image`—triggered automatically from natural-language prompts or via **Create image** in the `+` menu, with one-click download.
+- **PDF Generation & Export**: Ask the AI to turn any response or topic into a downloadable PDF (or toggle **Create PDF** in the `+` menu), plus a one-click **PDF** export button on every AI message rendered via `pdfkit`.
 - **Document RAG (PDF & Text)**: Upload PDF, TXT, Markdown, CSV, JSON, or code files (`POST /api/v1/chat/documents`)—chunked, embedded with `gemini-embedding-001`, stored in MongoDB, and cited inline in responses.
-- **Multimodal & Web Search Controls**: Attach up to 3 images per message (`PNG`, `JPEG`, `WEBP`, `GIF`) and toggle dedicated Web Search mode via the `+` menu.
+- **Multimodal & Web Search Controls**: Attach up to 3 images per message (`PNG`, `JPEG`, `WEBP`, `GIF`) and toggle Web Search, Create Image, or Create PDF modes via the `+` menu.
 - **Markdown & Code Rendering**: Full formatting support via `react-markdown`, `remark-gfm`, and `rehype-highlight`.
 - **Keyboard Shortcuts**: Press `Enter` to send, and `Shift + Enter` to insert a newline.
-- **Sidebar & History**: Search, rename, delete (with confirmation dialog), and switch between conversations smoothly.
+- **Sidebar & History**: Search, rename, delete (with confirmation dialog), and switch between conversations smoothly (reusing empty local sessions when clicking **New chat** or the Cove logo).
 - **Profile, Sessions & Saved Memories**: Manage active device sessions (revoke individual sessions or sign out everywhere) and view/add/delete saved long-term memory facts.
 
 ### 🔒 Enterprise-Grade Authentication & Security
@@ -91,8 +93,9 @@ An intelligent, full-stack conversational AI platform built with **React 19**, *
 | **Express 5** | High-performance, scalable web server framework |
 | **MongoDB & Mongoose** | Document database for users, sessions, conversations, and memory |
 | **LangChain** | Agent workflow orchestration, tool calling, and streaming |
-| **Google Gemini** | Large language model provider (`gemini-3.5-flash-lite`) |
+| **Google Gemini** | Large language & image models (`gemini-3.5-flash-lite`, `gemini-2.5-flash-image`) |
 | **Tavily AI** | Real-time web search API for LLM agents |
+| **PDFKit** | Server-side styled A4 PDF document generation |
 | **JSON Web Tokens & Bcrypt** | Secure password hashing and cryptographic token signing |
 | **Zod & Express Validator** | Request payload validation and schema enforcement |
 | **Jest & Supertest** | Automated unit and integration testing suite |
@@ -173,14 +176,16 @@ chatgpt/
 │   │   ├── @types/                       # Express ambient type extensions
 │   │   ├── app/                          # Express app, helmet CSP, health & rate limits
 │   │   ├── config/                       # Database connection & env variables
-│   │   ├── controllers/                  # auth, chat, document, health controllers
+│   │   ├── controllers/                  # auth, chat, document, pdf, health controllers
 │   │   ├── dao/                          # Data Access Objects (User, Session, Chat, Document, Context)
 │   │   ├── middlewares/                  # authUserMiddleware, rateLimiter, asyncHandler, errorhandler
 │   │   ├── models/                       # Mongoose schemas (User, Session, Conversation, Message, Document, DocumentChunk, Context)
 │   │   ├── routes/                       # Express routes (auth, chat, index)
 │   │   ├── services/
 │   │   │   ├── ai/                       # AI Agent tools (Memory & Web Search)
-│   │   │   ├── ai.service.ts             # Google Gemini agent, streaming & fallback guards
+│   │   │   ├── ai.service.ts             # Google Gemini agent, streaming, PDF content & fallback guards
+│   │   │   ├── image.service.ts          # Gemini text-to-image & image-to-image generation/editing
+│   │   │   ├── pdf.service.ts            # PDFKit A4 Markdown-to-PDF renderer & intent detection
 │   │   │   ├── rag.service.ts            # PDF/text chunking, embeddings & cosine retrieval
 │   │   │   ├── web.service.ts            # Tavily web search service
 │   │   │   └── googleAuth.service.ts     # Google OAuth 2.0 client helpers
@@ -229,7 +234,8 @@ All routes are prefixed with `/api/v1`.
 | `GET` | `/chat/conversations/:conversationId` | Bearer Token | Retrieve conversation messages and attached documents |
 | `PATCH` | `/chat/conversations/:conversationId` | Bearer Token | Rename a conversation title |
 | `DELETE` | `/chat/conversations/:conversationId` | Bearer Token | Delete a conversation and cascade its messages, documents, and chunks |
-| `POST` | `/chat/conversation` | Bearer Token (Rate Limited) | Send prompt/images/webSearch/regenerate and stream SSE AI response |
+| `POST` | `/chat/conversation` | Bearer Token (Rate Limited) | Send prompt/images/webSearch/generateImage/generatePdf/regenerate and stream SSE response |
+| `POST` | `/chat/pdf` | Bearer Token | Render and download a styled A4 PDF from Markdown/text content |
 | `POST` | `/chat/documents` | Bearer Token (Rate Limited) | Upload & index PDF/text document chunks for RAG |
 | `DELETE` | `/chat/documents/:documentId` | Bearer Token | Delete an indexed document and its chunks |
 
@@ -264,6 +270,7 @@ CLIENT_URL=http://localhost:5173
 # AI Services & Tooling
 GEMINI_API_KEY=your_gemini_api_key
 GEMINI_MODEL=gemini-3.5-flash-lite
+GEMINI_IMAGE_MODEL=gemini-2.5-flash-image
 TVLY_API_KEY=your_tavily_search_api_key
 LANGSMITH_API_KEY=your_langsmith_api_key
 ```
@@ -439,7 +446,7 @@ aws ecs update-service \
 ## 🧪 Testing
 
 ### Backend (Jest + Supertest + `mongodb-memory-server`)
-Covers auth, Google OAuth, JWT middleware, session rotation/revocation, memory facts, conversation CRUD, SSE streaming, and RAG chunking/retrieval:
+Covers auth, Google OAuth, JWT middleware, session rotation/revocation, memory facts, conversation CRUD, SSE streaming, image generation/editing, PDF export, and RAG chunking/retrieval:
 
 ```bash
 cd server
@@ -447,7 +454,7 @@ npm test
 ```
 
 ### Frontend (Vitest + React Testing Library)
-Covers shared utilities, confirmation dialogs, sidebar search/rename/delete actions, and composer attachment/web-search controls:
+Covers shared utilities, confirmation dialogs, sidebar search/rename/delete actions, and composer attachment, web-search, image-generation, and PDF-creation controls:
 
 ```bash
 cd client
